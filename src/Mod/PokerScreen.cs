@@ -1,0 +1,415 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Il2CppScheduleOne.PlayerScripts;
+using Il2CppTMPro;
+using TexasHoldem.Core;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.UI;
+
+namespace TexasHoldem;
+
+/// <summary>What you see and click while you're at the table, in the style of the game's own blackjack screen.</summary>
+internal sealed class PokerScreen
+{
+    private static readonly Color Dark = new(0, 0, 0, 0.784f), Panel = new(0, 0, 0, 0.631f), Red = new(0.528f, 0.192f, 0.192f), Grey = new(0.151f, 0.151f, 0.151f),
+        Money = new(0.329f, 0.906f, 0.09f), Soft = new(0.736f, 0.736f, 0.736f), Gold = new(1, 0.782f, 0.354f);
+    private static TMP_FontAsset? _font;
+
+    private readonly GameObject _root;
+    private readonly RectTransform _canvas;
+    private readonly TableScene _scene;
+    private readonly TextMeshProUGUI _title, _about, _pot, _news, _hint;
+    private readonly GameObject _newsBox;
+    // sitting down
+    private readonly GameObject _join;
+    private readonly Button[] _tiers = new Button[Table.Tiers.Length];
+    private readonly Slider _buyIn;
+    private readonly TextMeshProUGUI _buyInText, _joinNote;
+    private readonly Button _sit;
+    // playing
+    private readonly GameObject _hand, _actions;
+    private readonly Image[] _cards = new Image[2];
+    private readonly TextMeshProUGUI _handName, _stack, _callText, _raiseText, _raiseAmount;
+    private readonly Button _fold, _call, _raise;
+    private readonly Slider _raiseSlider;
+    private readonly Image _time;
+    private readonly Plate[] _plates = new Plate[Table.Chairs];
+
+    private sealed class Plate
+    {
+        public RectTransform Box = null!;
+        public TextMeshProUGUI Name = null!, Stack = null!, Last = null!;
+        public Image Time = null!, Back = null!;
+    }
+
+    private int _tier, _turn = -1, _raiseTo;
+    private float _turnStart;
+    private bool _setting;
+    private TableState? _state;
+
+    public Action<int, int>? SitDown;
+    public Action<Move, int>? Act;
+
+    public static TMP_FontAsset Font
+    {
+        get
+        {
+            if (_font == null) _font = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().First(f => f.name == "OpenSans-SemiBold SDF");
+            return _font;
+        }
+    }
+
+    public bool Alive => _root != null;
+
+    public PokerScreen(TableScene scene)
+    {
+        _scene = scene;
+        _root = new GameObject("Poker screen");
+        var canvas = _root.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 5;
+        var scaler = _root.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1200);
+        scaler.matchWidthOrHeight = 0.5f;
+        _root.AddComponent<GraphicRaycaster>();
+        _canvas = _root.GetComponent<RectTransform>();
+
+        for (int i = 0; i < _plates.Length; i++) _plates[i] = MakePlate();
+
+        var top = Box("Top", _canvas, new Vector2(0, 1), new Vector2(24, -24), new Vector2(250, 120), Panel);
+        _title = Text(top, "Texas Hold'em", 24, Color.white, new Vector2(0, 32), new Vector2(240, 34));
+        _about = Text(top, "", 17, Soft, new Vector2(0, 4), new Vector2(240, 26));
+        _pot = Text(top, "", 24, Money, new Vector2(0, -30), new Vector2(240, 34));
+
+        _newsBox = Box("News", _canvas, new Vector2(0.5f, 0), new Vector2(0, 206), new Vector2(900, 50), new Color(0, 0, 0, 0.8f)).gameObject;
+        _news = Text(_newsBox.transform, "", 24, Money, Vector2.zero, new Vector2(880, 50));
+
+        _hint = Text(_canvas, "", 18, Color.white, new Vector2(-24, 20), new Vector2(400, 28), new Vector2(1, 0));
+        _hint.alignment = TextAlignmentOptions.Right;
+
+        // sitting down
+        var join = Box("Join", _canvas, new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(560, 330), Dark);
+        _join = join.gameObject;
+        Text(join, "Choose your stakes and how many chips to buy", 18, Color.white, new Vector2(0, 135), new Vector2(540, 28)).fontStyle = FontStyles.Italic;
+        for (int i = 0; i < _tiers.Length; i++)
+        {
+            int tier = i;
+            _tiers[i] = Press(join, $"${Table.Tiers[i].Small} / ${Table.Tiers[i].Big}", new Vector2((i - 1) * 175, 85), new Vector2(165, 44), Grey, () => { _tier = tier; ShowJoin(); }, out _);
+        }
+        _buyIn = MakeSlider(join, new Vector2(0, 28), 460, _ => ShowJoin());
+        _buyInText = Text(join, "", 24, Money, new Vector2(0, -8), new Vector2(500, 34));
+        _joinNote = Text(join, "", 16, Soft, new Vector2(0, -48), new Vector2(530, 44));
+        _sit = Press(join, "SIT DOWN", new Vector2(0, -115), new Vector2(210, 48), Red, () => SitDown?.Invoke(_tier, BuyIn), out _);
+
+        // your cards and buttons
+        var hand = Box("Hand", _canvas, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(980, 196), Panel, "Rectangle_RoundedEdges_Top");
+        _hand = hand.gameObject;
+        for (int i = 0; i < 2; i++)
+        {
+            var card = new GameObject("Card").AddComponent<Image>();
+            card.transform.SetParent(hand, false);
+            card.rectTransform.sizeDelta = new Vector2(102, 144);
+            card.rectTransform.anchoredPosition = new Vector2(-420 + i * 110, 14);
+            card.preserveAspect = true;
+            _cards[i] = card;
+        }
+        _handName = Text(hand, "", 18, Gold, new Vector2(-365, -77), new Vector2(240, 28));
+        _stack = Text(hand, "", 24, Money, new Vector2(-135, 62), new Vector2(210, 34));
+        Text(hand, "Your chips", 15, Soft, new Vector2(-135, 36), new Vector2(210, 24));
+        var actions = new GameObject("Actions").AddComponent<RectTransform>();
+        actions.SetParent(hand, false);
+        actions.sizeDelta = Vector2.zero;
+        _actions = actions.gameObject;
+        _fold = Press(actions, "FOLD", new Vector2(-135, -30), new Vector2(200, 56), Grey, () => Do(Move.Fold), out _);
+        _call = Press(actions, "", new Vector2(85, -30), new Vector2(220, 56), Grey, () => Do(_state!.ToCall > 0 ? Move.Call : Move.Check), out _callText);
+        _raise = Press(actions, "", new Vector2(340, -30), new Vector2(270, 56), Red, () => Do(Move.Raise), out _raiseText);
+        _raiseSlider = MakeSlider(actions, new Vector2(245, 62), 440, v => { if (!_setting) SetRaise((int)Mathf.Round(v)); });
+        _raiseAmount = Text(actions, "", 15, Soft, new Vector2(0, 0), Vector2.zero);
+        string[] names = { "Smallest", "Half pot", "Pot", "All in" };
+        for (int i = 0; i < 4; i++)
+        {
+            int which = i;
+            Press(actions, names[i], new Vector2(80 + i * 110, 26), new Vector2(102, 28), Grey, () => Preset(which), out var label);
+            label.fontSize = 15;
+        }
+        var bar = Box("Time", hand, new Vector2(0.5f, 0), new Vector2(110, 14), new Vector2(690, 6), new Color(1, 1, 1, 0.12f));
+        _time = Box("Left", bar, new Vector2(0, 0.5f), Vector2.zero, new Vector2(690, 6), Gold).GetComponent<Image>();
+        _time.rectTransform.pivot = new Vector2(0, 0.5f);
+        Close();
+    }
+
+    // ---- what it shows ----
+
+    public void Open() => _root.SetActive(true);
+    public void Close() => _root.SetActive(false);
+    public bool IsOpen => _root != null && _root.activeSelf;
+
+    private int Cash => (int)S1API.Money.Money.GetCashBalance();
+    private Stakes Stakes => Table.Tiers[_tier];
+    private int BuyIn
+    {
+        get
+        {
+            int most = Math.Min(Stakes.MaxBuyIn, Cash / 5 * 5);
+            return most < Stakes.MinBuyIn ? Stakes.MinBuyIn : (int)Mathf.Round(Mathf.Lerp(Stakes.MinBuyIn, most, _buyIn.value) / 5) * 5;
+        }
+    }
+
+    public void Show(TableState state, SeatState? me, bool waiting, string? note)
+    {
+        _state = state;
+        bool others = state.Seats.Any(s => !s.Bot);
+        if (others) _tier = state.Tier;
+        var stakes = Table.Tiers[others ? state.Tier : _tier];
+        _about.text = $"${stakes.Small} / ${stakes.Big} blinds";
+        _pot.text = state.Pot > 0 ? $"Pot ${state.Pot:N0}" : "";
+        _hint.text = me != null || waiting ? "Esc  Leave the table" : "Esc  Back";
+        _join.SetActive(me == null && !waiting);
+        _hand.SetActive(me != null);
+        if (me == null && !waiting) ShowJoin(note);
+        if (state.Turn != _turn || state.Phase != Phase.Betting) { _turn = state.Turn; _turnStart = Time.time; if (me != null) SetRaise(state.MinRaiseTo); }
+
+        string news = "";
+        if (state.Phase == Phase.Result) news = Result(state, me);
+        else if (waiting) news = "You'll sit down when this hand is over";
+        else if (me != null && state.Phase == Phase.Waiting) news = state.Broke && state.Seats.Count < 2 ? "You've cleaned everyone out. They'll be back tomorrow." : "The next hand is about to start";
+        else if (me is { InHand: false }) news = "You're in from the next hand";
+        _news.text = news;
+        _newsBox.SetActive(news != "");
+
+        for (int i = 0; i < _plates.Length; i++)
+        {
+            var seat = state.Seats.FirstOrDefault(s => s.Seat == i);
+            var plate = _plates[i];
+            bool show = seat != null && seat != me;
+            plate.Box.gameObject.SetActive(show);
+            if (!show) continue;
+            plate.Name.text = seat!.Name;
+            plate.Stack.text = $"${seat.Stack:N0}";
+            plate.Last.text = Said(state, seat);
+            plate.Name.color = plate.Stack.color = Color.white;
+            plate.Stack.color = Money;
+            float dim = seat.Folded ? 0.45f : 1;
+            plate.Name.alpha = plate.Stack.alpha = plate.Last.alpha = dim;
+            plate.Back.color = state.ToAct == i && state.Phase == Phase.Betting ? new Color(0.35f, 0.26f, 0.05f, 0.85f) : new Color(0, 0, 0, seat.Folded ? 0.35f : 0.7f);
+            plate.Time.gameObject.SetActive(state.ToAct == i && !seat.Bot);
+        }
+
+        if (me == null) return;
+        bool cards = me.InHand && me.Cards.Length == 2;
+        for (int i = 0; i < 2; i++)
+        {
+            _cards[i].enabled = cards;
+            if (!cards) continue;
+            _cards[i].sprite = _scene.Face(me.Cards[i]);
+            _cards[i].color = me.Folded ? new Color(1, 1, 1, 0.35f) : Color.white;
+        }
+        _handName.text = !cards ? "" : me.Folded ? "Folded" : Best(me.Cards, state.Board);
+        _stack.text = $"${me.Stack:N0}";
+        bool turn = state.Phase == Phase.Betting && state.ToAct == me.Seat;
+        _actions.SetActive(turn);
+        _time.transform.parent.gameObject.SetActive(turn);
+        if (!turn) return;
+        _callText.text = state.ToCall == 0 ? "CHECK" : state.ToCall >= me.Stack ? $"ALL IN  ${me.Stack:N0}" : $"CALL  ${state.ToCall:N0}";
+        _raise.gameObject.SetActive(state.CanRaise);
+        _raiseSlider.gameObject.SetActive(state.CanRaise);
+        foreach (var b in _presets) b.SetActive(state.CanRaise);
+    }
+
+    private static string Said(TableState state, SeatState seat)
+    {
+        if (state.Phase == Phase.Result && state.Winners.Any(w => w.Seat == seat.Seat)) return "Wins";
+        if (seat.Shown && seat.Cards.Length == 2 && state.Board.Length >= 3) return Best(seat.Cards, state.Board);
+        return !seat.InHand && state.Phase == Phase.Betting ? "Waiting" : seat.Last;
+    }
+
+    private static string Best(int[] cards, int[] board) => HandRank.Describe(HandRank.Score(cards.Concat(board).ToArray()));
+
+    private static string Result(TableState state, SeatState? me)
+    {
+        var wins = state.Winners.GroupBy(w => w.Seat).Select(g => (Mine: g.Key == me?.Seat, Name: state.Seats.FirstOrDefault(s => s.Seat == g.Key)?.Name ?? "Someone", Amount: g.Sum(w => w.Amount), g.First().With)).ToList();
+        if (wins.Count > 1) return "Split: " + string.Join(", ", wins.Select(w => $"{(w.Mine ? "you" : w.Name)} ${w.Amount:N0}"));
+        return string.Concat(wins.Select(w => $"{(w.Mine ? "You win" : w.Name + " wins")} ${w.Amount:N0}{(string.IsNullOrEmpty(w.With) ? "" : $" with {w.With.ToLowerInvariant()}")}"));
+    }
+
+    private void ShowJoin(string? note = null)
+    {
+        if (_state == null || _join == null) return;
+        bool others = _state.Seats.Any(s => !s.Bot);
+        for (int i = 0; i < _tiers.Length; i++)
+        {
+            _tiers[i].image.color = i == _tier ? Red : Grey;
+            _tiers[i].interactable = !others || i == _tier;
+        }
+        bool enough = Cash >= Stakes.MinBuyIn;
+        _buyIn.gameObject.SetActive(enough);
+        _buyInText.text = $"${BuyIn:N0}";
+        _buyInText.color = enough ? Money : new Color(0.953f, 0.211f, 0.211f);
+        if (note != null) _joinNote.text = note;
+        else if (!enough) _joinNote.text = $"You need at least ${Stakes.MinBuyIn:N0} in cash for these stakes.";
+        else _joinNote.text = others ? $"{_state.Seats.First(s => !s.Bot).Name} picked these stakes." : "Your cash changes at the end of every hand, by what you won or lost.";
+        _sit.interactable = enough;
+    }
+
+    /// <summary>Things that move on their own: name plates and the clock.</summary>
+    public void Update(Camera camera)
+    {
+        if (!IsOpen || _state == null) return;
+        float left = Mathf.Clamp01(1 - (Time.time - _turnStart) / Table.TurnSeconds);
+        _time.rectTransform.sizeDelta = new Vector2(690 * left, 6);
+        for (int i = 0; i < _plates.Length; i++)
+        {
+            var plate = _plates[i];
+            if (!plate.Box.gameObject.activeSelf) continue;
+            var at = camera.WorldToScreenPoint(TableScene.TagPlace(i));
+            float scale = _canvas.localScale.x;
+            var size = _canvas.sizeDelta;
+            float x = at.x / scale, y = at.y / scale;
+            if (at.z < 0) { x = size.x - x; y = 0; }
+            plate.Box.anchoredPosition = new Vector2(Mathf.Clamp(x, 100, size.x - 100), Mathf.Clamp(y, 250, size.y - 60));
+            plate.Time.rectTransform.sizeDelta = new Vector2(176 * left, 4);
+        }
+    }
+
+    // ---- raising ----
+
+    private readonly List<GameObject> _presets = new();
+
+    private void Do(Move move)
+    {
+        if (_state == null) return;
+        _actions.SetActive(false);
+        Act?.Invoke(move, move == Move.Raise ? _raiseTo : 0);
+    }
+
+    private void Preset(int which)
+    {
+        if (_state is not { } s) return;
+        SetRaise(which switch { 0 => s.MinRaiseTo, 1 => s.CurrentBet + (s.Pot + s.ToCall) / 2, 2 => s.CurrentBet + s.Pot + s.ToCall, _ => s.MaxRaiseTo });
+    }
+
+    private void SetRaise(int to)
+    {
+        if (_state is not { } s) return;
+        int step = Table.Tiers[s.Tier].Small;
+        if (to < s.MaxRaiseTo) to = (int)Math.Round((double)to / step) * step;
+        _raiseTo = Math.Max(s.MinRaiseTo, Math.Min(s.MaxRaiseTo, to));
+        _setting = true;
+        _raiseSlider.minValue = s.MinRaiseTo;
+        _raiseSlider.maxValue = Math.Max(s.MinRaiseTo, s.MaxRaiseTo);
+        _raiseSlider.value = _raiseTo;
+        _setting = false;
+        _raiseText.text = _raiseTo >= s.MaxRaiseTo ? $"ALL IN  ${_raiseTo:N0}" : s.CurrentBet == 0 ? $"BET  ${_raiseTo:N0}" : $"RAISE TO  ${_raiseTo:N0}";
+    }
+
+    // ---- building blocks ----
+
+    private static readonly Dictionary<string, Sprite> Sprites = new();
+
+    private static Sprite? Rounded(string name)
+    {
+        if (Sprites.TryGetValue(name, out var s) && s != null) return s;
+        s = Resources.FindObjectsOfTypeAll<Sprite>().FirstOrDefault(x => x.name == name);
+        if (s != null) Sprites[name] = s;
+        return s;
+    }
+
+    private static RectTransform Box(string name, Transform parent, Vector2 anchor, Vector2 at, Vector2 size, Color color, string sprite = "Rectangle_RoundedEdges")
+    {
+        var image = new GameObject(name).AddComponent<Image>();
+        image.transform.SetParent(parent, false);
+        var rect = image.rectTransform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = anchor;
+        rect.anchoredPosition = at;
+        rect.sizeDelta = size;
+        image.color = color;
+        if (size.y > 20)
+        {
+            image.sprite = Rounded(sprite);
+            image.type = Image.Type.Sliced;
+            // keeps the corners round on small boxes: the game's sprite has very large ones
+            if (image.sprite is { } shape && shape.border.x > 0) image.pixelsPerUnitMultiplier = shape.border.x * 100 / shape.pixelsPerUnit / Mathf.Min(12, size.y / 2);
+        }
+        image.raycastTarget = false;
+        return rect;
+    }
+
+    private static TextMeshProUGUI Text(Transform parent, string words, float size, Color color, Vector2 at, Vector2 box, Vector2? anchor = null)
+    {
+        var text = new GameObject("Text").AddComponent<TextMeshProUGUI>();
+        text.transform.SetParent(parent, false);
+        text.font = Font;
+        text.text = words;
+        text.fontSize = size;
+        text.color = color;
+        text.alignment = TextAlignmentOptions.Center;
+        text.raycastTarget = false;
+        text.enableWordWrapping = true;
+        text.overflowMode = TextOverflowModes.Overflow;
+        var rect = text.rectTransform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = anchor ?? new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = at;
+        rect.sizeDelta = box;
+        return text;
+    }
+
+    private Button Press(Transform parent, string words, Vector2 at, Vector2 size, Color color, Action pressed, out TextMeshProUGUI label)
+    {
+        var box = Box(words, parent, new Vector2(0.5f, 0.5f), at, size, color);
+        var image = box.GetComponent<Image>();
+        image.raycastTarget = true;
+        var button = box.gameObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        var colors = button.colors;
+        colors.highlightedColor = new Color(0.82f, 0.82f, 0.82f);
+        colors.pressedColor = new Color(0.6f, 0.6f, 0.6f);
+        colors.disabledColor = new Color(0.5f, 0.5f, 0.5f, 0.5f);
+        button.colors = colors;
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+        button.onClick.AddListener((UnityAction)pressed);
+        label = Text(box, words, 20, Color.white, Vector2.zero, size);
+        if (size.y < 30) _presets.Add(box.gameObject);
+        return button;
+    }
+
+    private static Slider MakeSlider(Transform parent, Vector2 at, float width, Action<float> moved)
+    {
+        var box = Box("Slider", parent, new Vector2(0.5f, 0.5f), at, new Vector2(width, 21), new Color(0.298f, 0.298f, 0.298f));
+        box.GetComponent<Image>().raycastTarget = true;
+        var area = new GameObject("Area").AddComponent<RectTransform>();
+        area.SetParent(box, false);
+        area.anchorMin = Vector2.zero;
+        area.anchorMax = Vector2.one;
+        area.offsetMin = new Vector2(10, 0);
+        area.offsetMax = new Vector2(-10, 0);
+        var handle = Box("Handle", area, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(20, 30), new Color(0.75f, 0.75f, 0.75f));
+        handle.GetComponent<Image>().raycastTarget = true;
+        var slider = box.gameObject.AddComponent<Slider>();
+        slider.handleRect = handle;
+        slider.targetGraphic = handle.GetComponent<Image>();
+        slider.navigation = new Navigation { mode = Navigation.Mode.None };
+        handle.sizeDelta = new Vector2(20, 9);
+        slider.onValueChanged.AddListener((UnityAction<float>)moved);
+        return slider;
+    }
+
+    private Plate MakePlate()
+    {
+        var box = Box("Player", _canvas, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(190, 84), new Color(0, 0, 0, 0.7f));
+        box.anchorMin = box.anchorMax = Vector2.zero;
+        var plate = new Plate { Box = box, Back = box.GetComponent<Image>() };
+        plate.Name = Text(box, "", 17, Color.white, new Vector2(0, 26), new Vector2(180, 24));
+        plate.Stack = Text(box, "", 21, Money, new Vector2(0, 2), new Vector2(180, 28));
+        plate.Last = Text(box, "", 14, Soft, new Vector2(0, -23), new Vector2(184, 22));
+        plate.Time = Box("Left", box, new Vector2(0, 0), new Vector2(7, 3), new Vector2(176, 4), Gold).GetComponent<Image>();
+        return plate;
+    }
+
+    public void Remove()
+    {
+        if (_root != null) UnityEngine.Object.Destroy(_root);
+    }
+}

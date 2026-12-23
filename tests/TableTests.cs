@@ -16,10 +16,10 @@ static class TableTests
             Now += dt;
             Table.Tick(Now, Open, Day);
             // everything goes through the text messages, like in the real game
-            var text = Wire.Encode(Table.State());
+            var text = Wire.Pack(Table.State());
             foreach (var (id, c) in Players)
             {
-                Cash[id] += c.Receive(Wire.Decode<TableState>(text)!);
+                Cash[id] += c.Receive(Wire.Unpack<TableState>(text)!);
                 if (c.MyTurn && Play(c) is var (m, to)) c.Act(m, to);
                 Table.Handle(id, Wire.Decode<List<Command>>(Wire.Encode(c.Outbox))!);
             }
@@ -98,7 +98,15 @@ static class TableTests
         check("nobody can move for someone else", !g.Table.State().Seats.First(s => s.Id == "B").Folded || g.Table.State().ToAct != 0);
         check("chair 0 survives being sent", Wire.Decode<TableState>(Wire.Encode(new TableState { ToAct = 0, Button = 0 })) is { ToAct: 0, Button: 0 });
         check("nonsense text is ignored", Wire.Decode<TableState>("{oops") == null && Wire.Decode<TableState>("") == null && Wire.Decode<List<Command>>("5") == null);
-        check("a message is small enough to send", Wire.Encode(g.Table.State()).Length < 4000);
+        var full = Wire.Pack(g.Table.State());
+        Console.WriteLine($"      a table message is {full.Length} characters");
+        check("a message is small enough to send", full.Length < 2000 && full.All(c => char.IsLetterOrDigit(c) || c is '+' or '/' or '='));
+        check("packed messages come back the same", Wire.Encode(Wire.Unpack<TableState>(full)) == Wire.Encode(g.Table.State()));
+        check("damaged packed messages are ignored", Wire.Unpack<TableState>("abc") == null && Wire.Unpack<TableState>("") == null && Wire.Unpack<TableState>(full[..40]) == null);
+        // someone who goes to the menu and comes back starts over with a new Client
+        g = new Game(21); a = g.Add("A"); a.Sit("Ann", 0, 500); g.Step(); g.Step(); a.Leave(); g.Step(); g.Step();
+        var again = new Client("A", 100); g.Players["A"] = again; g.Step(); again.Sit("Ann", 0, 500); g.Step(); g.Step();
+        check("a player who comes back is heard", again.Seat != null);
 
         // four real players
         g = new Game(12); foreach (var id in new[] { "A", "B", "C", "D" }) { var c = g.Add(id, 50000); c.Sit(id, 0, 1000); }

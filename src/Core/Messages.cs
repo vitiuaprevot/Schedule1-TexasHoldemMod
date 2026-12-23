@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -79,6 +82,25 @@ public static class Wire
         try { return JsonSerializer.Deserialize<T>(text, Options); }
         catch (JsonException) { return null; }
     }
+
+    /// <summary>The same, squeezed: Steam only passes on 8 KB at a time.</summary>
+    public static string Pack<T>(T value)
+    {
+        using var packed = new MemoryStream();
+        using (var squeeze = new DeflateStream(packed, CompressionLevel.Optimal, true)) squeeze.Write(Encoding.UTF8.GetBytes(Encode(value)));
+        return Convert.ToBase64String(packed.ToArray());
+    }
+
+    public static T? Unpack<T>(string? text) where T : class
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        try
+        {
+            using var unpacked = new StreamReader(new DeflateStream(new MemoryStream(Convert.FromBase64String(text)), CompressionMode.Decompress), Encoding.UTF8);
+            return Decode<T>(unpacked.ReadToEnd());
+        }
+        catch (Exception e) when (e is FormatException or InvalidDataException) { return null; }
+    }
 }
 
 /// <summary>One player's side of the table: what they last heard, what they asked for, and which payments they already took.</summary>
@@ -86,7 +108,8 @@ public sealed class Client
 {
     private int _sent, _paid;
 
-    public Client(string id) => Id = id;
+    /// <param name="start">Must be higher than any number this player used before, so the table listens after they come back.</param>
+    public Client(string id, int start = 0) { Id = id; _sent = start; }
 
     public string Id { get; }
     public TableState? State { get; private set; }

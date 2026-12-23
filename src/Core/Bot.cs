@@ -12,7 +12,7 @@ namespace TexasHoldem.Core;
 /// <param name="Stick">Extra willingness to call.</param>
 public sealed record Style(double Enter, double RaiseAt, double AllInAt, double Push, double Bluff, double Stick);
 
-public sealed record Regular(string Name, Style Style);
+public sealed record Regular(string Name, Style Style, bool Male = false);
 
 public static class Regulars
 {
@@ -24,8 +24,8 @@ public static class Regulars
 
     public static readonly Regular[] All =
     {
-        new("Marge", Careful), new("Slim", Loose), new("Big Vic", Pushy), new("Dolores", Bluffer),
-        new("Old Pete", Caller), new("Nadia", Careful), new("Two-Tone", Bluffer), new("Lucky Lou", Loose),
+        new("Marge", Careful), new("Slim", Loose, true), new("Big Vic", Pushy, true), new("Dolores", Bluffer),
+        new("Old Pete", Caller, true), new("Nadia", Careful), new("Two-Tone", Bluffer, true), new("Lucky Lou", Loose, true),
     };
 }
 

@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Il2CppFishNet;
+using Il2CppScheduleOne;
+using Il2CppScheduleOne.Employees;
+using Il2CppScheduleOne.PlayerScripts;
+using MelonLoader;
+using S1API.GameTime;
+using S1API.Interaction;
+using S1API.Money;
+using TexasHoldem.Core;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using GamePlayer = Il2CppScheduleOne.PlayerScripts.Player;
+
+[assembly: MelonInfo(typeof(TexasHoldem.PokerMod), "Texas Hold'em", TexasHoldem.PokerMod.Version, "vitiuaprevot")]
+[assembly: MelonGame("TVGS", "Schedule I")]
+
+namespace TexasHoldem;
+
+/// <summary>The host's game runs the table. Every game, the host's too, shows it and sends what its player wants to do.</summary>
+public sealed class PokerMod : MelonMod
+{
+    public const string Version = "0.1.0";
+    private const string ScreenName = "TexasHoldem";
+
+    private readonly Lobby _lobby = new(Version);
+    private Table? _table;
+    private Client? _me;
+    private TableScene? _scene;
+    private PokerScreen? _screen;
+    private InteractionPrompt? _prompt;
+    private GameInput.ExitDelegate? _exit;
+    private string _heard = "", _sent = "", _promptText = "", _lastError = "";
+    private string? _note;
+    private int _told = -1;
+    private float _nextTick, _nextSlow, _stopWaiting;
+    private bool _inGame, _open, _waiting, _wasSeated, _leaving;
+
+    private static bool IsHost => InstanceFinder.IsServer;
+    private static bool CasinoOpen => TimeManager.CurrentTime is >= 1600 or < 500;
+    private SeatState? Seat => _me?.Seat;
+
+    public override void OnInitializeMelon() => Settings.Load();
+
+    public override void OnSceneWasInitialized(int buildIndex, string sceneName)
+    {
+        if (sceneName is not ("Main" or "Menu")) return;
+        if (_inGame) Safely("leave", LeaveGame);
+        _inGame = sceneName == "Main";
+        _nextSlow = Time.unscaledTime + 3;
+    }
+
+    private void LeaveGame()
+    {
+        if (_me?.Seat != null) { _me.Leave(); _lobby.MyRequests = Wire.Encode(_me.Outbox); }
+        if (_table != null) _lobby.Table = "";
+        if (_exit != null) GameInput.DeregisterExitListener(_exit);
+        _exit = null;
+        _table = null;
+        _me = null;
+        _scene = null;
+        _screen = null;
+        _prompt = null;
+        _heard = _sent = _promptText = "";
+        _note = null;
+        _told = -1;
+        _open = _waiting = _wasSeated = _leaving = false;
+        Shapes.Forget();
+        _lobby.Dispose();
+    }
+
+    public override void OnUpdate()
+    {
+        if (!_inGame || GamePlayer.Local == null) return;
+        if (Settings.TestKeys && Keyboard.current is { } keys && keys.f3Key.wasPressedThisFrame) Safely("go to the table", () => PlayerMovement.Instance.Teleport(TableScene.Place + new Vector3(0.75f, 0.1f, -1.5f), Quaternion.identity, true));
+        if (Time.unscaledTime >= _nextSlow)
+        {
+            _nextSlow = Time.unscaledTime + 1;
+            Safely("set up", SetUp);
+        }
+        if (_scene == null) return;
+        if (Time.unscaledTime >= _nextTick)
+        {
+            _nextTick = Time.unscaledTime + 0.1f;
+            Safely("run", Tick);
+        }
+        Safely("draw", () =>
+        {
+            _scene?.Update();
+            if (_open) _screen?.Update(PlayerCamera.Instance.Camera);
+        });
+    }
+
+    private void SetUp()
+    {
+        if (_scene is { Alive: true } || EmployeeManager.Instance == null || Il2CppScheduleOne.Casino.CasinoGameController.FindObjectOfType<Il2CppScheduleOne.Casino.CasinoGameController>() == null) return;
+        _scene = new TableScene();
+        _screen = new PokerScreen(_scene) { SitDown = Sit, Act = (move, to) => _me?.Act(move, to) };
+        _prompt = InteractionPrompt.CreateBuilder(_scene.Solid).WithMessage("Play Texas Hold'em").WithRange(3).OnInteractionStarted(() => Safely("open", Open)).Build();
+        _exit = (GameInput.ExitDelegate)(Action<ExitAction>)Exit;
+        GameInput.RegisterExitListener(_exit, 4);
+        LoggerInstance.Msg("The poker table is in the casino.");
+    }
+
+    // ---- the table ----
+
+    private void Tick()
+    {
+        _lobby.Tick();
+        _me ??= new Client(_lobby.MyId ?? "me", (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1_700_000_000));
+        if (_lobby.MyId is { } id && id != _me.Id && Seat == null) { _me = null; return; } // a lobby was opened after the game started
+        if (IsHost) RunTable();
+        else if (_lobby.HostProblem() == null && _lobby.Table is { Length: > 0 } text && text != _heard)
+        {
+            _heard = text;
+            if (Wire.Unpack<TableState>(text) is { } state) Receive(state);
+        }
+        if (!IsHost)
+        {
+            var asks = Wire.Encode(_me.Outbox);
+            if (asks != _sent) _lobby.MyRequests = _sent = asks;
+        }
+        Prompt();
+        if (_open) Refresh();
+    }
+
+    private void RunTable()
+    {
+        _table ??= new Table(Guid.NewGuid().ToString("N")[..8], new System.Random());
+        _table.Handle(_me!.Id, _me.Outbox);
+        if (_lobby.Active)
+        {
+            var here = new HashSet<string>();
+            foreach (var (id, text) in _lobby.Requests)
+            {
+                here.Add(id);
+                if (Wire.Decode<List<Command>>(text) is { } asks) _table.Handle(id, asks);
+            }
+            foreach (var gone in _table.State().Seats.Where(s => !s.Bot && s.Id != _me.Id && !here.Contains(s.Id)).ToList()) _table.Gone(gone.Id);
+        }
+        int day = TimeManager.ElapsedDays - (TimeManager.CurrentTime < 500 ? 1 : 0);
+        _table.Tick(Time.timeAsDouble, CasinoOpen, day);
+        if (_table.Version == _told && !(_lobby.Active && _lobby.Table == "")) return;
+        _told = _table.Version;
+        var state = _table.State();
+        if (_lobby.Active) _lobby.Table = Wire.Pack(state);
+        Receive(state);
+    }
+
+    private void Receive(TableState state)
+    {
+        int cash = _me!.Receive(state);
+        if (cash != 0) Money.ChangeCashBalance(Math.Max(cash, -Money.GetCashBalance()), true, cash > 0);
+        var viewer = Seat is { } seat ? TableScene.Place - TableScene.SeatPlace(seat.Seat) : Vector3.forward;
+        viewer.y = 0;
+        _scene!.Show(state, _me.Id, viewer.normalized);
+        if (Seat != null && !_wasSeated) SatDown(Seat.Seat);
+        if (Seat == null && _wasSeated) GotUp();
+    }
+
+    // ---- this player ----
+
+    private void Prompt()
+    {
+        string text = !CasinoOpen ? "The poker table opens at 4 PM"
+            : !IsHost && _lobby.HostProblem() is { } problem ? problem
+            : _me!.State == null ? "The table isn't ready yet"
+            : _me.State.Seats.Count(s => !s.Bot) >= Table.Players ? "The poker table is full" : "Play Texas Hold'em";
+        if (text == _promptText) return;
+        _promptText = text;
+        _prompt!.SetMessage(text);
+        _prompt.SetState(text.StartsWith("Play") ? InteractionPromptState.Default : InteractionPromptState.Invalid);
+    }
+
+    private void Open()
+    {
+        if (_open || _promptText != "Play Texas Hold'em") return;
+        _open = true;
+        _leaving = false;
+        _note = null;
+        var (position, rotation) = TableScene.View(null);
+        var camera = PlayerCamera.Instance;
+        camera.AddActiveUIElement(ScreenName);
+        camera.SetCanLook(false);
+        camera.OverrideTransform(position, rotation, 0.4f, false);
+        camera.OverrideFOV(65, 0.4f);
+        camera.FreeMouse(true);
+        PlayerMovement.Instance.CanMove = false;
+        PlayerInventory.Instance.SetInventoryEnabled(false);
+        _screen!.Open();
+        Refresh();
+    }
+
+    private void Close()
+    {
+        if (!_open) return;
+        _open = _waiting = false;
+        _screen?.Close();
+        var camera = PlayerCamera.Instance;
+        camera.RemoveActiveUIElement(ScreenName);
+        camera.StopTransformOverride(0.3f, true, true);
+        camera.StopFOVOverride(0.3f);
+        camera.LockMouse(true);
+        PlayerMovement.Instance.CanMove = true;
+        PlayerInventory.Instance.SetInventoryEnabled(true);
+    }
+
+    private void Refresh() 
+    {
+        if (_me?.State == null) return;
+        if (_waiting && Time.unscaledTime > _stopWaiting) { _waiting = false; _me.Leave(); _note = "The table didn't answer. Try again."; }
+        if (!CasinoOpen && Seat == null) { Close(); return; }
+        _screen!.Show(_me.State, Seat, _waiting && Seat == null, _note);
+    }
+
+    private void Sit(int tier, int buyIn)
+    {
+        if (_me?.State == null || Seat != null || _waiting || Money.GetCashBalance() < buyIn) return;
+        _me.Sit(GamePlayer.Local.PlayerName, tier, buyIn);
+        _waiting = true;
+        _note = null;
+        _stopWaiting = Time.unscaledTime + 240;
+        Refresh();
+    }
+
+    private void SatDown(int chair)
+    {
+        _wasSeated = true;
+        _waiting = false;
+        if (!_open) { _me!.Leave(); return; }
+        var (position, rotation) = TableScene.View(chair);
+        PlayerCamera.Instance.OverrideTransform(position, rotation, 0.6f, false);
+        PlayerCamera.Instance.OverrideFOV(70, 0.6f);
+        PlayerMovement.Instance.Teleport(TableScene.SeatPlace(chair) + new Vector3(0, 0.05f, 0));
+    }
+
+    private void GotUp()
+    {
+        _wasSeated = false;
+        if (_leaving || !CasinoOpen) { Close(); return; }
+        // out of chips, or away for too long
+        _note = "You're out of your chair. Buy in again if you want to keep playing.";
+        if (!_open) return;
+        var (position, rotation) = TableScene.View(null);
+        PlayerCamera.Instance.OverrideTransform(position, rotation, 0.4f, false);
+    }
+
+    private void Exit(ExitAction action)
+    {
+        if (!_open || action.Used) return;
+        action.Use();
+        Safely("leave the table", () =>
+        {
+            if (Seat != null || _waiting) _me!.Leave();
+            _leaving = true;
+            Close();
+        });
+    }
+
+    private void Safely(string what, Action action)
+    {
+        try { action(); }
+        catch (Exception e)
+        {
+            if (e.Message == _lastError) return;
+            _lastError = e.Message;
+            LoggerInstance.Error($"Couldn't {what}: {e}");
+        }
+    }
+}
