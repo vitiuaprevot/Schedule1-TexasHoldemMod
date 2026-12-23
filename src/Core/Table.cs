@@ -1,0 +1,348 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace TexasHoldem.Core;
+
+public sealed record Stakes(int Small, int Big, int MinBuyIn, int MaxBuyIn);
+
+/// <summary>The poker table on the host: who sits where, whose turn it is, and what everyone won. Time comes from outside.</summary>
+public sealed class Table
+{
+    public static readonly Stakes[] Tiers = { new(5, 10, 200, 1000), new(25, 50, 1000, 5000), new(50, 100, 2000, 10000) };
+    public const int Chairs = 6, Players = 5, TurnSeconds = 30;
+    private const double RegularsPerDay = 6, BuyInsPerDay = 2;
+
+    private sealed class Person
+    {
+        public string Id = "", Name = "", Last = "";
+        public int Seat, Stack, Look, Missed;
+        public Style? Style;
+        public bool Leaving;
+        public bool Bot => Style != null;
+    }
+
+    private readonly Random _random;
+    private readonly List<Person> _people = new();
+    private readonly List<(string Id, Command Command)> _waiting = new();
+    private readonly Dictionary<string, int> _heard = new();
+    private readonly List<Payment> _payments = new();
+    private readonly double[] _left = new double[Regulars.All.Length];
+    private int[] _today = Array.Empty<int>();
+    private Hand? _hand;
+    private int _day = int.MinValue, _tier, _handNo, _turn, _button = -1, _paid;
+    private double _now, _next;
+    private bool _open, _settled;
+
+    public Table(string id, Random random) { Id = id; _random = random; }
+
+    public string Id { get; }
+    /// <summary>Goes up whenever there is something new to tell the players.</summary>
+    public int Version { get; private set; }
+    /// <summary>How many buy-ins the regulars can still lose today.</summary>
+    public double RegularsLeft => _today.Sum(i => _left[i]);
+
+    private bool Playing => _hand is { Over: false };
+    private Stakes Stake => Tiers[_tier];
+    private bool AnyHumans => _people.Any(p => !p.Bot);
+
+    // ---- what players ask for ----
+
+    public void Handle(string playerId, IEnumerable<Command> commands)
+    {
+        foreach (var c in commands.OrderBy(c => c.N))
+        {
+            if (c.Table != Id || c.N <= _heard.GetValueOrDefault(playerId)) continue;
+            _heard[playerId] = c.N;
+            switch (c.Kind)
+            {
+                case "sit": Sit(playerId, c); break;
+                case "leave": Leave(playerId); break;
+                case "move": Act(playerId, c); break;
+            }
+        }
+    }
+
+    /// <summary>For a player who left the game.</summary>
+    public void Gone(string playerId)
+    {
+        Leave(playerId);
+        _heard.Remove(playerId);
+    }
+
+    private void Sit(string id, Command c)
+    {
+        if (!_open || _people.Any(p => p.Id == id && !p.Leaving) || _waiting.Any(w => w.Id == id)) return;
+        if (!AnyHumans && !Playing) SetTier(Math.Clamp(c.Tier, 0, Tiers.Length - 1));
+        _waiting.Add((id, c));
+        if (!Playing && _hand == null) MakeRoom();
+        SeatWaiting();
+        if (_hand == null) _next = Math.Max(_next, _now + 2);
+        Version++;
+    }
+
+    private void Leave(string id)
+    {
+        _waiting.RemoveAll(w => w.Id == id);
+        if (_people.FirstOrDefault(p => p.Id == id) is not { } person) return;
+        Version++;
+        if (!Playing || _hand!.Seats.All(s => s.Seat != person.Seat)) { _people.Remove(person); return; }
+        person.Leaving = true;
+        person.Last = "Left";
+        bool turn = _hand.ToAct == person.Seat;
+        _hand.Leave(person.Seat);
+        // the regulars play the rest out at once when nobody is there to see it
+        while (!_hand.Over && _people.Where(p => !p.Bot).All(p => p.Leaving))
+        {
+            if (_hand.ToAct < 0) _hand.Deal();
+            else if (_hand.ToCall(_hand.ToAct) == 0) _hand.Act(_hand.ToAct, Move.Check);
+            else _hand.Act(_hand.ToAct, Move.Fold);
+        }
+        if (_hand.Over || turn) NextStep();
+    }
+
+    private void Act(string id, Command c)
+    {
+        if (!Playing || c.Hand != _handNo || c.Turn != _turn) return;
+        if (_people.FirstOrDefault(p => p.Id == id && !p.Leaving) is not { } person || person.Seat != _hand!.ToAct) return;
+        if (Do(person, c.Move, c.To)) person.Missed = 0;
+    }
+
+    // ---- time ----
+
+    public void Tick(double now, bool open, int day)
+    {
+        _now = now;
+        if (open != _open) { _open = open; Version++; }
+        if (day != _day) NewDay(day);
+
+        if (_hand != null)
+        {
+            if (_now < _next) return;
+            if (_hand.Over) { ClearHand(); return; }
+            if (_hand.ToAct < 0) { Deal(); return; }
+            var person = _people.First(p => p.Seat == _hand.ToAct);
+            if (person.Bot)
+            {
+                var d = Bot.Decide(BotView.From(_hand, person.Seat, Stake.Big), person.Style!, _random);
+                if (!Do(person, d.Move, d.RaiseTo)) Do(person, _hand.ToCall(person.Seat) == 0 ? Move.Check : Move.Fold, 0);
+                return;
+            }
+            bool away = ++person.Missed >= 2;
+            Do(person, _hand.ToCall(person.Seat) == 0 ? Move.Check : Move.Fold, 0);
+            if (away) Leave(person.Id);
+            return;
+        }
+
+        if (!_open)
+        {
+            if (_people.Count + _waiting.Count > 0) { _people.Clear(); _waiting.Clear(); Version++; }
+            return;
+        }
+        FillSeats();
+        if (AnyHumans && _now >= _next && _people.Count(p => p.Stack > 0) >= 2) Start();
+    }
+
+    private void NewDay(int day)
+    {
+        _day = day;
+        _today = Enumerable.Range(0, Regulars.All.Length).OrderBy(_ => _random.Next()).Take((int)RegularsPerDay).ToArray();
+        Array.Fill(_left, BuyInsPerDay);
+        if (_hand == null && !AnyHumans) _people.RemoveAll(p => p.Bot);
+        Version++;
+    }
+
+    // ---- between hands ----
+
+    private void ClearHand()
+    {
+        _hand = null;
+        foreach (var p in _people) p.Last = "";
+        _people.RemoveAll(p => p.Leaving || p.Stack <= 0 && !p.Bot);
+        foreach (var bot in _people.Where(p => p.Bot && p.Stack < Stake.Big).ToList())
+            if (!BuyIn(bot)) _people.Remove(bot);
+        if (!_open) _people.Clear();
+        MakeRoom();
+        SeatWaiting();
+        FillSeats();
+        _next = _now + 1;
+        Version++;
+    }
+
+    /// <summary>Regulars give up their chairs until at most five sit there, counting whoever is waiting.</summary>
+    private void MakeRoom()
+    {
+        while (_people.Count + _waiting.Count > Players && _people.LastOrDefault(p => p.Bot) is { } bot) _people.Remove(bot);
+    }
+
+    private void SeatWaiting()
+    {
+        foreach (var (id, c) in _waiting.ToList())
+        {
+            if (_people.Any(p => p.Id == id)) continue; // still getting up from the last hand
+            var free = FreeChairs();
+            if (free.Count == 0) return;
+            _waiting.RemoveAll(w => w.Id == id);
+            _people.Add(new Person { Id = id, Name = c.Name.Length > 16 ? c.Name[..16] : c.Name, Seat = free[0], Stack = Math.Clamp(c.BuyIn, Stake.MinBuyIn, Stake.MaxBuyIn) });
+        }
+    }
+
+    private void FillSeats()
+    {
+        bool came = false;
+        while (_people.Count + _waiting.Count < Players)
+        {
+            int who = Array.FindIndex(_today, i => _left[i] >= 1 && _people.All(p => p.Id != "regular" + i));
+            if (who < 0) break;
+            var free = FreeChairs();
+            // spread out instead of filling the chairs in order
+            var bot = new Person { Id = "regular" + _today[who], Name = Regulars.All[_today[who]].Name, Style = Regulars.All[_today[who]].Style, Look = _today[who], Seat = free[^1] };
+            if (!BuyIn(bot)) break;
+            _people.Add(bot);
+            came = true;
+        }
+        if (came) Version++;
+    }
+
+    private List<int> FreeChairs() => Enumerable.Range(0, Chairs).Where(i => _people.All(p => p.Seat != i)).ToList();
+
+    private bool BuyIn(Person bot)
+    {
+        if (_left[bot.Look] < 1) return false;
+        int amount = Stake.Big * _random.Next(60, 101);
+        _left[bot.Look] -= 1 - (double)Math.Clamp(bot.Stack, 0, amount) / amount;
+        bot.Stack = amount;
+        return true;
+    }
+
+    private void SetTier(int tier)
+    {
+        if (tier == _tier) return;
+        double before = Stake.Big;
+        _tier = tier;
+        // what they lost at the old stakes stays lost: the same share of a buy-in at the new ones
+        foreach (var bot in _people.Where(p => p.Bot).ToList())
+            bot.Stack = Math.Max(Stake.MinBuyIn, (int)(bot.Stack / before * Stake.Big) / 5 * 5);
+        Version++;
+    }
+
+    // ---- a hand ----
+
+    private void Start()
+    {
+        var players = _people.Where(p => p.Stack > 0).OrderBy(p => p.Seat).ToList();
+        _button = players.FirstOrDefault(p => p.Seat > _button)?.Seat ?? players[0].Seat;
+        _hand = new Hand(players.Select(p => (p.Seat, p.Stack)).ToList(), _button, Stake.Small, Stake.Big, Cards.Shuffle(_random));
+        _handNo++;
+        _settled = false;
+        foreach (var p in _people) p.Last = "";
+        players.First(p => p.Seat == _hand.SmallBlind).Last = "Small blind";
+        players.First(p => p.Seat == _hand.BigBlind).Last = "Big blind";
+        NextStep(1.5);
+    }
+
+    private bool Do(Person person, Move move, int to)
+    {
+        int seat = person.Seat, call = _hand!.ToCall(seat);
+        bool first = _hand.CurrentBet == 0;
+        if (!_hand.Act(seat, move, to)) return false;
+        person.Last = move switch
+        {
+            Move.Fold => "Fold",
+            _ when _hand.Seat(seat).Stack == 0 => "All in",
+            Move.Check => "Check",
+            Move.Call => $"Call ${call:N0}",
+            _ => first ? $"Bet ${to:N0}" : $"Raise to ${to:N0}",
+        };
+        NextStep();
+        return true;
+    }
+
+    private void Deal()
+    {
+        _hand!.Deal();
+        if (!_hand.Over) foreach (var p in _people) if (_hand.Seats.Any(s => s.Seat == p.Seat && !s.Folded) && p.Last != "All in") p.Last = "";
+        NextStep(0.6);
+    }
+
+    /// <summary>After anything happens: works out what comes next and when.</summary>
+    private void NextStep(double extra = 0)
+    {
+        _turn++;
+        Version++;
+        if (_hand!.Over)
+        {
+            if (!_settled) Settle();
+            _next = _now + (_hand.Shown.Count > 0 ? 6 : 2.5);
+        }
+        else if (_hand.ToAct < 0) _next = _now + (RunOut ? 1.8 : 1);
+        else if (_people.First(p => p.Seat == _hand.ToAct).Bot) _next = _now + extra + 0.5 + _random.NextDouble() * 0.9;
+        else _next = _now + extra + TurnSeconds;
+    }
+
+    /// <summary>Everybody still in is all in, so the cards go face up while the rest is dealt.</summary>
+    private bool RunOut => _hand is { Over: false, ToAct: < 0 } h && h.Seats.Count(s => !s.Folded && s.Stack > 0) <= 1 && h.Seats.Count(s => !s.Folded) > 1;
+
+    private void Settle()
+    {
+        _settled = true;
+        foreach (var s in _hand!.Seats)
+        {
+            var person = _people.First(p => p.Seat == s.Seat);
+            int net = _hand.Net(s.Seat);
+            person.Stack = s.Stack;
+            if (!person.Bot && net != 0) _payments.Add(new Payment(++_paid, person.Id, net));
+        }
+        while (_payments.Count > 12) _payments.RemoveAt(0);
+    }
+
+    // ---- what players see ----
+
+    public TableState State()
+    {
+        var state = new TableState
+        {
+            Table = Id, Tier = _tier, Hand = _handNo, Turn = _turn, Button = _button,
+            Phase = _hand == null ? AnyHumans ? Phase.Waiting : Phase.Idle : _hand.Over ? Phase.Result : Phase.Betting,
+            Broke = _open && _hand == null && RegularsLeft >= 0 && !_people.Any(p => p.Bot) && _today.All(i => _left[i] < 1),
+            Payments = _payments.ToList(),
+        };
+        if (_hand != null)
+        {
+            state.Board = _hand.Board.ToArray();
+            state.Pot = _hand.Pot;
+            state.ToAct = _hand.ToAct;
+            state.CurrentBet = _hand.CurrentBet;
+            state.Winners = _hand.Winners.ToList();
+            if (_hand.ToAct >= 0)
+            {
+                state.ToCall = _hand.ToCall(_hand.ToAct);
+                state.MinRaiseTo = Math.Min(_hand.MinRaiseTo, _hand.MaxRaiseTo(_hand.ToAct));
+                state.MaxRaiseTo = _hand.MaxRaiseTo(_hand.ToAct);
+                state.CanRaise = _hand.CanRaise(_hand.ToAct);
+            }
+        }
+        foreach (var p in _people.OrderBy(p => p.Seat))
+        {
+            if (p.Leaving && !p.Bot) continue;
+            var h = _hand?.Seats.FirstOrDefault(s => s.Seat == p.Seat);
+            bool shown = h is { Folded: false } && (_hand!.Shown.Contains(p.Seat) || RunOut);
+            state.Seats.Add(new SeatState
+            {
+                Seat = p.Seat, Id = p.Id, Name = p.Name, Bot = p.Bot, Look = p.Look, Last = p.Last,
+                Stack = h?.Stack ?? p.Stack, Bet = h?.Bet ?? 0, Total = h?.Total ?? 0, InHand = h != null, Folded = h?.Folded ?? false, Shown = shown,
+                Cards = h != null && (shown || !p.Bot) ? h.Cards : Array.Empty<int>(),
+            });
+        }
+        return state;
+    }
+
+    /// <summary>For testing an empty table.</summary>
+    public void BreakRegulars()
+    {
+        Array.Clear(_left, 0, _left.Length);
+        foreach (var p in _people.Where(p => p.Bot)) p.Stack = 0;
+        if (_hand == null) _people.RemoveAll(p => p.Bot);
+        Version++;
+    }
+}

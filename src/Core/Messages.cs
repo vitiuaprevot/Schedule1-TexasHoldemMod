@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace TexasHoldem.Core;
+
+public enum Phase { Idle, Waiting, Betting, Result }
+
+public sealed class SeatState
+{
+    public int Seat { get; set; }
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool Bot { get; set; }
+    public int Look { get; set; }
+    public int Stack { get; set; }
+    public int Bet { get; set; }
+    public int Total { get; set; }
+    public bool InHand { get; set; }
+    public bool Folded { get; set; }
+    public bool Shown { get; set; }
+    public string Last { get; set; } = "";
+    /// <summary>Always there for real players, so their own game can show them. Regulars' cards only once they're turned over.</summary>
+    public int[] Cards { get; set; } = Array.Empty<int>();
+}
+
+/// <summary>Money a player won or lost in one hand.</summary>
+public sealed record Payment(int N, string Id, int Amount);
+
+/// <summary>Everything the players may know about the table.</summary>
+public sealed class TableState
+{
+    public string Table { get; set; } = "";
+    public int Tier { get; set; }
+    public Phase Phase { get; set; }
+    public int Hand { get; set; }
+    public int Turn { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)] public int Button { get; set; } = -1;
+    public int[] Board { get; set; } = Array.Empty<int>();
+    public int Pot { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)] public int ToAct { get; set; } = -1;
+    public int CurrentBet { get; set; }
+    public int ToCall { get; set; }
+    public int MinRaiseTo { get; set; }
+    public int MaxRaiseTo { get; set; }
+    public bool CanRaise { get; set; }
+    public bool Broke { get; set; }
+    public List<SeatState> Seats { get; set; } = new();
+    public List<Win> Winners { get; set; } = new();
+    public List<Payment> Payments { get; set; } = new();
+}
+
+public sealed class Command
+{
+    public int N { get; set; }
+    public string Table { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int Tier { get; set; }
+    public int BuyIn { get; set; }
+    public int Hand { get; set; }
+    public int Turn { get; set; }
+    public Move Move { get; set; }
+    public int To { get; set; }
+}
+
+public static class Wire
+{
+    private static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
+
+    public static string Encode<T>(T value) => JsonSerializer.Serialize(value, Options);
+
+    /// <summary>Null when the text makes no sense.</summary>
+    public static T? Decode<T>(string? text) where T : class
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        try { return JsonSerializer.Deserialize<T>(text, Options); }
+        catch (JsonException) { return null; }
+    }
+}
+
+/// <summary>One player's side of the table: what they last heard, what they asked for, and which payments they already took.</summary>
+public sealed class Client
+{
+    private int _sent, _paid;
+
+    public Client(string id) => Id = id;
+
+    public string Id { get; }
+    public TableState? State { get; private set; }
+    /// <summary>The last few things this player asked for. The table skips the ones it has seen.</summary>
+    public List<Command> Outbox { get; } = new();
+    public SeatState? Seat => State?.Seats.FirstOrDefault(s => s.Id == Id);
+    public bool MyTurn => State is { Phase: Phase.Betting } s && Seat is { InHand: true } me && s.ToAct == me.Seat;
+
+    /// <summary>Takes in the latest table and returns how much cash to add or remove now.</summary>
+    public int Receive(TableState state)
+    {
+        if (State?.Table != state.Table)
+        {
+            // a new table: anything already on it isn't ours
+            _paid = state.Payments.Select(p => p.N).DefaultIfEmpty(0).Max();
+            Outbox.Clear();
+        }
+        State = state;
+        int cash = 0;
+        foreach (var p in state.Payments.Where(p => p.N > _paid).OrderBy(p => p.N))
+        {
+            _paid = p.N;
+            if (p.Id == Id) cash += p.Amount;
+        }
+        return cash;
+    }
+
+    public void Sit(string name, int tier, int buyIn) => Send(new Command { Kind = "sit", Name = name, Tier = tier, BuyIn = buyIn });
+    public void Leave() => Send(new Command { Kind = "leave" });
+    public void Act(Move move, int to = 0) => Send(new Command { Kind = "move", Move = move, To = to, Hand = State?.Hand ?? 0, Turn = State?.Turn ?? 0 });
+
+    private void Send(Command c)
+    {
+        if (State == null) return;
+        c.N = ++_sent;
+        c.Table = State.Table;
+        Outbox.Add(c);
+        if (Outbox.Count > 4) Outbox.RemoveAt(0);
+    }
+}
