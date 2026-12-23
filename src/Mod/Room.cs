@@ -98,7 +98,15 @@ internal static class Room
         var spot = Shine(lamp, "Over the table", LightType.Spot, new Vector3(0, 0.05f, 0), 2.6f, 5);
         spot.spotAngle = 140;
         spot.innerSpotAngle = 70;
-        Shine(lamp, "Around the room", LightType.Point, new Vector3(0, -0.15f, 0), 1.7f, 9);
+        _around = Shine(lamp, "Around the room", LightType.Point, new Vector3(0, -0.15f, 0), 1.7f, 9);
+    }
+
+    private static Light? _around;
+
+    /// <summary>On a poker night there's only light on the table.</summary>
+    public static void Dim(bool night)
+    {
+        if (_around != null) _around.intensity = night ? 0.45f : 1.7f;
     }
 
     private static Light Shine(Transform parent, string name, LightType type, Vector3 place, float strength, float range)

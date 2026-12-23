@@ -40,9 +40,29 @@ public sealed class SeatState
 /// <param name="Left">For a hand they walked out of.</param>
 public sealed record Payment(int N, string Id, int Amount, bool Left = false);
 
+/// <summary>What the players may know about a poker night.</summary>
+public sealed class NightState
+{
+    public bool Started { get; set; }
+    /// <summary>Waiting a moment for a friend who hasn't sat down.</summary>
+    public bool Waiting { get; set; }
+    public int Pot { get; set; }
+    public int Small { get; set; }
+    public int Big { get; set; }
+    /// <summary>For how many hands the blinds stay like this, counting the one on the table.</summary>
+    public int Up { get; set; }
+    public string Winner { get; set; } = "";
+    /// <summary>Who lost their last chips in this hand.</summary>
+    public List<string> Out { get; set; } = new();
+}
+
 /// <summary>Everything the players may know about the table.</summary>
 public sealed class TableState
 {
+    /// <summary>The poker night that's going on, or about to.</summary>
+    public NightState? Night { get; set; }
+    /// <summary>Today's has been played, or is being played.</summary>
+    public bool NightDone { get; set; }
     public string Table { get; set; } = "";
     public int Tier { get; set; }
     public Phase Phase { get; set; }
@@ -136,8 +156,9 @@ public sealed class Client
 
     /// <summary>Asked for something that has to do with money, and the table hasn't answered. Until then the numbers on the screen are old.</summary>
     public bool Busy => State != null && _asked > State.Heard.GetValueOrDefault(Id);
-    /// <summary>Someone else sat down at other stakes first, so this player has to choose again.</summary>
-    public bool TurnedAway => _tier >= 0 && Seat == null && State is { } s && s.Tier != _tier && s.Seats.Any(x => !x.Bot);
+    /// <summary>Someone else sat down at other stakes first, or a poker night started, so this player has to choose again.</summary>
+    public bool TurnedAway => _tier >= 0 && Seat == null && State is { } s
+        && (s.Tier != _tier && s.Seats.Any(x => !x.Bot) || s.Night is { Started: true } || _tier == Table.NightTier && s.NightDone);
 
     /// <summary>Takes in the latest table and returns how much cash to add or remove now.</summary>
     public int Receive(TableState state)
@@ -150,7 +171,7 @@ public sealed class Client
             _tier = -1;
             State = state;
             // anything already on it went to an earlier me, unless the table says otherwise
-            Send(new Command { Kind = "here" });
+            Send(new Command { Kind = "here", To = _paid });
         }
         State = state;
         if (Seat != null) _tier = -1;

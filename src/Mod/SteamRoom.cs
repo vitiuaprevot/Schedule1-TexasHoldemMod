@@ -24,6 +24,9 @@ internal sealed class SteamRoom
         ? lobby._lobbyService?.TryCast<SteamLobbyService>()?._lobbyID ?? 0 : 0;
     private CSteamID Room => new(_lobby);
 
+    /// <summary>Which lobby this is, or 0.</summary>
+    public ulong Id => Active ? _lobby : 0;
+
     public bool Active
     {
         get

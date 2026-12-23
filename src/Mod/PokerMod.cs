@@ -22,7 +22,7 @@ namespace TexasHoldem;
 /// <summary>The host's game runs the table. Every game, the host's too, shows it and sends what its player wants to do.</summary>
 public sealed class PokerMod : MelonMod
 {
-    public const string Version = "0.3.2";
+    public const string Version = "0.4.0";
     private const string ScreenName = "TexasHoldem";
 
     private readonly Lobby _lobby = new(Version);
@@ -38,11 +38,16 @@ public sealed class PokerMod : MelonMod
     private int _told = -1;
     private HashSet<string> _here = new();
     private float _nextTick, _nextSlow, _stopWaiting;
+    private bool _nightWon;
+    private string _nightWinner = "";
     private bool _inGame, _open, _waiting, _wasSeated, _leaving;
 
     private static bool IsHost => InstanceFinder.IsServer;
     private static bool CasinoOpen => TimeManager.CurrentTime is >= 1600 or < 500;
     private SeatState? Seat => _me?.Seat;
+    /// <summary>A poker night goes on until someone's won it, whatever time it is.</summary>
+    private bool NightOn => _me?.State?.Night is { Started: true };
+    private bool Playable => CasinoOpen || NightOn;
 
     public override void OnInitializeMelon() => Settings.Load();
 
@@ -80,8 +85,9 @@ public sealed class PokerMod : MelonMod
         if (!_inGame || GamePlayer.Local == null) return;
         if (Settings.TestKeys && !_open && Keyboard.current is { } keys && keys.f3Key.wasPressedThisFrame) Safely("go to the table", () =>
         {
+            if (keys.shiftKey.isPressed) _table?.AllowNight();
             // in the room already: on to the sign downstairs
-            bool there = Vector3.Distance(PlayerMovement.Instance.transform.position, TableScene.Place) < 9 && PlayerMovement.Instance.transform.position.y > 3.5f;
+            bool there = !keys.shiftKey.isPressed && Vector3.Distance(PlayerMovement.Instance.transform.position, TableScene.Place) < 9 && PlayerMovement.Instance.transform.position.y > 3.5f;
             PlayerMovement.Instance.Teleport(there ? new Vector3(20, 1.6f, 94) : new Vector3(13.5f, 4.4f, 92.6f), Quaternion.LookRotation(there ? Vector3.left : Vector3.back), true);
         });
         if (Time.unscaledTime >= _nextSlow)
@@ -154,6 +160,7 @@ public sealed class PokerMod : MelonMod
             _here = here;
         }
         int day = TimeManager.ElapsedDays - (TimeManager.CurrentTime < 500 ? 1 : 0);
+        _table.Company = _lobby.Company;
         _table.Tick(Time.timeAsDouble, CasinoOpen, day);
         if (_table.Version == _told && !(_lobby.Active && _lobby.Table == "")) return;
         _told = _table.Version;
@@ -164,6 +171,9 @@ public sealed class PokerMod : MelonMod
 
     private void Receive(TableState state)
     {
+        // remembered from the last moment in the chair
+        bool atNight = _wasSeated && _me!.State?.Night is { Started: true };
+        if (Seat is { } mine && NightOn) (_nightWinner, _nightWon) = (_me!.State!.Night!.Winner, _me.State.Night.Winner != "" && mine.Stack > 0);
         int cash = _me!.Receive(state);
         if (cash != 0) Money.ChangeCashBalance(Math.Max(cash, -Money.GetCashBalance()), true, cash > 0);
         if (_record!.Add(state, _me.Id)) Settings.Record = _record.ToString();
@@ -171,29 +181,32 @@ public sealed class PokerMod : MelonMod
         viewer.y = 0;
         _scene!.Show(state, _me.Id, viewer.normalized);
         if (Seat != null && !_wasSeated) SatDown(Seat.Seat);
-        if (Seat == null && _wasSeated) GotUp();
+        if (Seat == null && _wasSeated) GotUp(atNight);
     }
 
     // ---- this player ----
 
+    private const string Play = "Play Texas Hold'em", Watch = "Watch poker night";
+
     private void Prompt()
     {
-        string text = !CasinoOpen ? "The poker table opens at 4 PM"
+        string text = !Playable ? "The poker table opens at 4 PM"
             : !IsHost && _lobby.HostProblem() is { } problem ? problem
             : _me!.State == null ? "The table isn't ready yet"
-            : _me.State.Seats.Count(s => !s.Bot) >= Table.Players ? "The poker table is full" : "Play Texas Hold'em";
+            : NightOn && Seat == null ? Watch
+            : _me.State.Seats.Count(s => !s.Bot) >= Table.Players ? "The poker table is full" : Play;
         if (text == _promptText) return;
         _promptText = text;
         foreach (var prompt in _prompts)
         {
             prompt.SetMessage(text);
-            prompt.SetState(text.StartsWith("Play") ? InteractionPromptState.Default : InteractionPromptState.Invalid);
+            prompt.SetState(text is Play or Watch ? InteractionPromptState.Default : InteractionPromptState.Invalid);
         }
     }
 
     private void Open()
     {
-        if (_open || _promptText != "Play Texas Hold'em") return;
+        if (_open || _promptText is not (Play or Watch)) return;
         _open = true;
         _leaving = false;
         _note = null;
@@ -229,8 +242,11 @@ public sealed class PokerMod : MelonMod
     {
         if (_me?.State == null) return;
         if (_waiting && Time.unscaledTime > _stopWaiting) { _waiting = false; _me.Leave(); _note = "The table didn't answer. Try again."; }
-        if (_waiting && _me.TurnedAway) { _waiting = false; _me.Leave(); _note = $"Someone just picked ${Table.Tiers[_me.State.Tier].Small} / ${Table.Tiers[_me.State.Tier].Big}. Choose how many chips to buy."; }
-        if (!CasinoOpen && Seat == null) { Close(); return; }
+        if (_waiting && _me.TurnedAway) { _waiting = false; _me.Leave(); _note = NightOn ? "Poker night just started without you. You can watch."
+                : _me.State.Tier == Table.NightTier ? "Someone just picked a poker night. Sit down to join it."
+                : _me.State.Seats.All(s => s.Bot) ? null
+                : $"Someone just picked ${Table.Tiers[_me.State.Tier].Small} / ${Table.Tiers[_me.State.Tier].Big}. Choose how many chips to buy."; }
+        if (!Playable && Seat == null) { Close(); return; }
         // arrested or knocked out: the game moves them, so they can't stay in the chair
         if (GamePlayer.Local.IsArrested || GamePlayer.Local.IsUnconscious || !GamePlayer.Local.Health.IsAlive) { GetUp(); return; }
         _screen!.Busy = _me.Busy;
@@ -259,12 +275,15 @@ public sealed class PokerMod : MelonMod
         PlayerMovement.Instance.Teleport(TableScene.SeatPlace(chair) + new Vector3(0, 0.05f, 0));
     }
 
-    private void GotUp()
+    private void GotUp(bool night)
     {
         _wasSeated = false;
-        if (_leaving || !CasinoOpen) { Close(); return; }
+        if (_leaving || !Playable) { Close(); return; }
         // out of chips, or away for too long
-        _note = "You're out of your chair. Buy in again if you want to keep playing.";
+        _note = !night ? "You're out of your chair. Buy in again if you want to keep playing."
+            : _nightWon ? $"You won poker night! ${Table.NightBuyIn * Table.Players:N0} is in your pocket."
+            : _nightWinner != "" ? $"{_nightWinner} won poker night. There's another one tomorrow."
+            : "You're out of poker night. There's another one tomorrow.";
         if (!_open) return;
         var (position, rotation) = TableScene.View(null);
         PlayerCamera.Instance.OverrideTransform(position, rotation, 0.4f, false);

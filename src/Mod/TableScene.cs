@@ -418,6 +418,15 @@ internal sealed class TableScene
             if (state.Button == seat.Seat && state.Hand > 0) Keep($"button {seat.Seat}", () => DealerButton(On(angle, -0.23f, Top) - side * 0.17f, viewer));
         }
         if (dealt > 0) Play("deal");
+        Room.Dim(state.Night is { Started: true });
+        if (state.Night is { Started: true } night)
+        {
+            // everyone's buy-ins, in cash, next to the dealer until someone's won them
+            var winner = night.Winner != "" ? state.Seats.FirstOrDefault(s => s.Stack > 0) : null;
+            var to = winner != null ? On(Angle(winner.Seat), -0.3f, Top) : PrizePlace;
+            string key = winner != null ? "prize won" : "prize";
+            if (Keep(key, () => Prize(to, night.Pot)) && winner != null) Slide(_shown[key].transform, PrizePlace, to, 1.4f, 0.8f, 0.05f);
+        }
         int bets = state.Seats.Sum(s => s.Bet), pot = state.Pot - bets;
         if (state.Phase == Phase.Betting && pot > 0)
         {
@@ -496,6 +505,25 @@ internal sealed class TableScene
             case 6: body.Do("DisagreeWave", 0.9f); break;
             default: body.Look(StackPlace(seat) + Place, Long); break;
         }
+    }
+
+    private static readonly Vector3 PrizePlace = On(150, -0.2f, Top);
+
+    /// <summary>Bundles of cash, $2,500 each.</summary>
+    private GameObject Prize(Vector3 at, int amount)
+    {
+        var pile = new GameObject("Prize");
+        pile.transform.SetParent(_pieces, false);
+        pile.transform.localPosition = at;
+        pile.transform.localRotation = Quaternion.Euler(0, 25, 0);
+        Material paper = Shapes.Paint(new Color(0.2f, 0.36f, 0.2f), 0.05f), band = Shapes.Paint(new Color(0.75f, 0.68f, 0.45f), 0.1f);
+        for (int i = 0; i < Math.Min(amount / 2500, 16); i++)
+        {
+            var low = new Vector3(i % 2 * 0.075f - 0.072f, i / 2 * 0.021f, -0.075f);
+            Shapes.Box(pile.transform, "Cash", low, low + new Vector3(0.069f, 0.02f, 0.15f), paper);
+            Shapes.Box(pile.transform, "Band", low + new Vector3(-0.001f, 0, 0.06f), low + new Vector3(0.07f, 0.0207f, 0.09f), band);
+        }
+        return pile;
     }
 
     private GameObject Glass(Vector3 at)

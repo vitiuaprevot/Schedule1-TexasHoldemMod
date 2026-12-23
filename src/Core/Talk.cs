@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace TexasHoldem.Core;
 
-public enum Moment { Fold, Raise, AllIn, Win, WinBig, Lose, Drinks, Arrive }
+public enum Moment { Fold, Raise, AllIn, Win, WinBig, Lose, Drinks, Arrive, Out }
 
 /// <summary>What people say at the table.</summary>
 public static class Talk
@@ -22,6 +22,7 @@ public static class Talk
         [Moment.WinBig] = (0.9, new[] { "Drinks are on me! Not really.", "That's my truck paid off.", "Read 'em and weep.", "Best night of my life!", "Somebody frame that hand." }),
         [Moment.Lose] = (0.4, new[] { "Unbelievable.", "You had THAT?", "I need a smoke.", "The river. Always the river.", "One more. I'll win it back.", "I'm not mad. I'm not." }),
         [Moment.Drinks] = (0.9, new[] { "Now we're talking!", "To the big spender!", "Cheers, boss.", "I shouldn't... pour it.", "You're all right, kid." }),
+        [Moment.Out] = (1, new[] { "That was everything I had.", "Out already? Unbelievable.", "I'll be at the bar.", "Good luck, all. I'm done.", "Somebody owes me a taxi." }),
         [Moment.Arrive] = (0.5, new[] { "Room for one more?", "Deal me in.", "Who's losing tonight?", "Evening, all.", "Same chair as always." }),
     };
 

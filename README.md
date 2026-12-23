@@ -4,7 +4,7 @@ A mod for [Schedule I](https://store.steampowered.com/app/3164500/Schedule_I/) t
 
 This is an unofficial fan-made mod. It isn't made or supported by the game's developer.
 
-**Status: 0.3.2 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **Co-op didn't work in any version before 0.3.1,** so everyone needs this one.
+**Status: 0.4.0 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **Co-op didn't work in any version before 0.3.1,** so everyone needs this one.
 
 ## How it works
 
@@ -17,8 +17,9 @@ This is an unofficial fan-made mod. It isn't made or supported by the game's dev
   | $25 / $50 | $1,000 to $5,000 |
   | $50 / $100 | $2,000 to $10,000 |
 
+- **Poker night:** the fourth button, once a day. Everyone pays $5,000, nobody can buy more chips, and the last one sitting takes all $20,000. Blinds start at $50 / $100 and go up every 4 hands. The lights go down and the cash sits on the table. If a friend is in the game, the table waits up to 45 seconds for them to sit down. Once it starts, others can only watch, and it goes on after closing time until someone wins. Get up early and your $5,000 is gone.
 - **Normal no-limit Texas Hold'em:** two cards each, five on the table, best five-card hand wins. The screen tells you what you have, and side pots and split pots are worked out for you.
-- **Your turn lasts 30 seconds.** After that you check if you can, and fold if you can't. Miss two turns in a row and you lose your chair, with your chips turned back into cash.
+- **Your turn lasts 30 seconds.** After that you check if you can, and fold if you can't. Miss two turns in a row (four on a poker night) and you lose your chair, with your chips turned back into cash.
 - **Your cash changes at the end of every hand,** by what you won or lost.
 - **Eight regulars,** six of them each day, up to three at the table with you. Each plays differently: some fold a lot, some bluff, some call anything. They only bring so much money. Clean them all out and they'll be back the next day.
 - **Read their faces.** Each regular has a small habit that shows up more when they're bluffing, so watch them before you call a big bet. It's a hint, never proof.
@@ -51,12 +52,13 @@ Start the game once with the mod, close it, and open `UserData\MelonPreferences.
 - `Sounds` (normally `true`): card and chip sounds at the table
 - `ShowOdds` (normally `false`): your chance of winning, same as the button at the table
 - `Record`: your results so far. Empty it to start over
-- `TestKeys` (normally `false`): **F3** takes you to the poker room, and pressing it again anywhere in the room takes you downstairs. It works for both players
+- `TestKeys` (normally `false`): **F3** takes you to the poker room, and pressing it again anywhere in the room takes you downstairs. It works for both players. **Shift+F3** also lets you play another poker night today, if you're the host
 
 Saves are in `%USERPROFILE%\AppData\LocalLow\TVGS\Schedule I\Saves`.
 
 ## What changed
 
+- **0.4.0:** poker night, a winner-takes-all game for $20,000. Bug fixes for payouts, table talk, your record and joining a friend's table.
 - **0.3.2:** bug fixes. Right-clicking no longer throws you out of a hand. Regulars only think about the money they can really win. Bets nobody called always come back, and "Split" is only shown for real ties. Long names and hands fit on the screen, buttons go away as soon as you've used them, and being arrested or knocked out gets you up from the table properly.
 - **0.3.1:** bug fixes. Co-op never connected; the mod now uses the game's own lobby and no longer needs SteamNetworkLib. Leaving in the middle of a hand charges you straight away, and gives back any bet nobody called. A round of drinks lasts 8 full hands. The table no longer gets stuck when everyone's all in and someone leaves.
 - **0.3.0:** bluffing habits, table talk, rounds of drinks, adding chips at the table, your chances and your record. There's also a sign downstairs, and more time to buy back in after losing everything.

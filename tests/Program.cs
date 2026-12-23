@@ -5,5 +5,6 @@ BotTests.Run(Check);
 TableTests.Run(Check);
 FixTests.Run(Check);
 ExtrasTests.Run(Check);
+NightTests.Run(Check);
 Console.WriteLine(failed == 0 ? "ALL PASSED" : $"{failed} FAILED");
 return failed;

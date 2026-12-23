@@ -11,6 +11,7 @@ internal sealed class Lobby : IDisposable
     private readonly string _version;
     private readonly SteamRoom _room = new("TexasHoldem_");
     private bool _announced;
+    private ulong _lobby;
     private string _told = "";
 
     public Lobby(string version) => _version = version;
@@ -21,9 +22,10 @@ internal sealed class Lobby : IDisposable
     {
         if (!Active) { _announced = false; _told = ""; return; }
         Announce();
-        if (_announced) return;
-        _announced = true;
-        Clear();
+        if (_announced && _lobby == _room.Id) return;
+        _announced = true; // also for another lobby, joined without leaving the last one first
+        _lobby = _room.Id;
+        Table = MyRequests = ""; // the lobby stays when a game ends, so what was said in the last one has to go
         _room.Write("Version", _version);
     }
 
@@ -47,6 +49,9 @@ internal sealed class Lobby : IDisposable
     /// <summary>What the other players asked for, by Steam id.</summary>
     public IEnumerable<(string Id, string Text)> Requests => _room.Others.Select(id => (id.ToString(), _room.From(id, "Requests"))).ToList();
 
+    /// <summary>How many players can sit at the table, counting this one.</summary>
+    public int Company => Active ? 1 + _room.Others.Count(id => _room.From(id, "Version") == _version) : 1;
+
     /// <summary>For a player who isn't the host: null when the host has this version too, otherwise what's wrong.</summary>
     public string? HostProblem()
     {
@@ -55,16 +60,10 @@ internal sealed class Lobby : IDisposable
         return theirs == _version ? null : theirs == "" ? "The host doesn't have the poker mod" : $"The host has poker {theirs}, you have {_version}";
     }
 
-    /// <summary>The lobby stays when a game ends, so what was said in the last one has to go.</summary>
-    private void Clear()
-    {
-        Table = "";
-        MyRequests = "";
-    }
-
+    /// <summary>What this player asked for last stays, so the host still hears that they left the table.</summary>
     public void Dispose()
     {
-        if (_announced) Clear();
+        if (_announced) Table = "";
         _announced = false;
     }
 }

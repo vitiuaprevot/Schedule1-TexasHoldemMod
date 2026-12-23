@@ -103,8 +103,8 @@ internal sealed class PokerScreen
         for (int i = 0; i < _plates.Length; i++) _plates[i] = MakePlate();
 
         var top = Box("Top", _canvas, new Vector2(0, 1), new Vector2(24, -24), new Vector2(250, 84), Panel);
-        _title = Text(top, "Texas Hold'em", 24, Color.white, new Vector2(0, 16), new Vector2(240, 34));
-        _about = Text(top, "", 17, Soft, new Vector2(0, -14), new Vector2(240, 26));
+        _title = Shrink(Text(top, "Texas Hold'em", 24, Color.white, new Vector2(0, 16), new Vector2(234, 34)), 16);
+        _about = Shrink(Text(top, "", 17, Soft, new Vector2(0, -14), new Vector2(234, 26)), 12);
 
         var middle = Box("Middle", _canvas, new Vector2(0.5f, 1), new Vector2(0, -18), new Vector2(628, 206), Panel);
         _middle = middle.gameObject;
@@ -120,11 +120,12 @@ internal sealed class PokerScreen
         // sitting down
         var join = Box("Join", _canvas, new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(560, 330), Dark);
         _join = join.gameObject;
-        Text(join, "Choose your stakes and how many chips to buy", 18, Color.white, new Vector2(0, 135), new Vector2(540, 28)).fontStyle = FontStyles.Italic;
+        Text(join, "Choose your stakes, or play for everything on a poker night", 18, Color.white, new Vector2(0, 135), new Vector2(540, 28)).fontStyle = FontStyles.Italic;
         for (int i = 0; i < _tiers.Length; i++)
         {
             int tier = i;
-            _tiers[i] = Press(join, $"${Table.Tiers[i].Small} / ${Table.Tiers[i].Big}", new Vector2((i - 1) * 175, 85), new Vector2(165, 44), Grey, () => { _tier = tier; ShowJoin(); }, out _);
+            _tiers[i] = Press(join, i == Table.NightTier ? "Poker night" : $"${Table.Tiers[i].Small} / ${Table.Tiers[i].Big}", new Vector2((i - 1.5f) * 134, 85), new Vector2(126, 44), Grey, () => { _tier = tier; ShowJoin(); }, out var stakes);
+            stakes.fontSize = 18;
         }
         _buyIn = MakeSlider(join, new Vector2(0, 28), 460, _ => ShowJoin());
         _buyIn.value = 0.5f;
@@ -207,22 +208,25 @@ internal sealed class PokerScreen
     public bool Busy { get; set; }
 
     /// <summary>How many chips one click adds: another smallest buy-in, as far as the limit and your cash allow.</summary>
-    private int Adds => _mine is not { } me || _state is not { } s ? 0
+    private int Adds => _mine is not { } me || _state is not { } s || s.Tier == Table.NightTier ? 0
         : Math.Max(0, Math.Min(Table.Tiers[s.Tier].MinBuyIn, Math.Min(Table.Tiers[s.Tier].MaxBuyIn, Cash - Spent(s, me)) - me.Stack - me.Adding));
 
+    /// <summary>A poker night that's under way. Its chips are paid for, so they aren't cash.</summary>
+    private static bool Night(TableState s) => s.Night is { Started: true };
+
     /// <summary>What's in the pot is still in your pocket until the hand is over.</summary>
-    private static int Spent(TableState s, SeatState me) => s.Phase == Phase.Betting && me.InHand ? me.Total : 0;
+    private static int Spent(TableState s, SeatState me) => !Night(s) && s.Phase == Phase.Betting && me.InHand ? me.Total : 0;
 
     private void ShowSide()
     {
         _side.SetActive(_mine != null);
         if (_mine is not { } me || _state is not { } s) return;
         int price = Table.Tiers[s.Tier].Big * Table.RoundCosts;
-        bool company = s.Seats.Any(x => x.Bot), canBuy = company && s.Drinks == 0 && Cash - Spent(s, me) - me.Stack - me.Adding >= price;
+        bool company = s.Seats.Any(x => x.Bot), canBuy = company && s.Drinks == 0 && Cash - Spent(s, me) - (Night(s) ? 0 : me.Stack + me.Adding) >= price;
         _round.interactable = canBuy && !Busy;
-        _roundText.text = !company ? "No regulars here to buy a drink" : s.Drinks > 0 ? $"Everyone's had a drink ({s.Drinks} hands)" : canBuy ? $"Buy a round of drinks  ${price}" : $"A round costs ${price} on top of your chips";
+        _roundText.text = !company ? "No regulars here to buy a drink" : s.Drinks > 0 ? $"Everyone's had a drink ({s.Drinks} hands)" : canBuy ? $"Buy a round of drinks  ${price}" : Night(s) ? $"A round costs ${price} in cash" : $"A round costs ${price} on top of your chips";
         _add.interactable = Adds > 0 && !Busy;
-        _addText.text = me.Adding > 0 ? $"${me.Adding:N0} more after this hand" : Adds > 0 ? $"Add chips  ${Adds:N0}" : me.Stack >= Table.Tiers[s.Tier].MaxBuyIn ? "You have all the chips you can buy" : "No cash left for more chips";
+        _addText.text = s.Tier == Table.NightTier ? "No extra chips on a poker night" : me.Adding > 0 ? $"${me.Adding:N0} more after this hand" : Adds > 0 ? $"Add chips  ${Adds:N0}" : me.Stack >= Table.Tiers[s.Tier].MaxBuyIn ? "You have all the chips you can buy" : "No cash left for more chips";
         _oddsText.text = Settings.Odds ? "Hide my chances" : "Show my chances";
         ShowOdds(s, me);
     }
@@ -258,7 +262,10 @@ internal sealed class PokerScreen
         bool others = state.Seats.Any(s => !s.Bot);
         if (others) _tier = state.Tier;
         var stakes = Table.Tiers[others ? state.Tier : _tier];
-        _about.text = $"${stakes.Small} / ${stakes.Big} blinds";
+        var night = state.Night;
+        _title.text = night is { Started: true } ? $"Poker night: ${night.Pot:N0}" : "Texas Hold'em";
+        _about.text = night is not { Started: true } ? $"${stakes.Small} / ${stakes.Big} blinds"
+            : $"${night.Small:N0} / ${night.Big:N0}, up {(night.Up <= 1 ? "next hand" : $"in {night.Up} hands")}";
         bool playing = state.Phase is Phase.Betting or Phase.Result;
         var best = TableScene.Best(state);
         _middle.SetActive(playing);
@@ -273,18 +280,21 @@ internal sealed class PokerScreen
         _pot.text = state.Pot > 0 ? $"Pot ${state.Pot:N0}" : "";
         for (int i = 0; i < 5; i++) Put(_board[i], playing && i < state.Board.Length ? state.Board[i] : -1, best);
         _hint.text = me != null || waiting ? "Esc  Leave the table" : "Esc  Back";
-        _join.SetActive(me == null && !waiting);
+        _join.SetActive(me == null && !waiting && night is not { Started: true });
         _hand.SetActive(me != null);
         if (me == null && !waiting) ShowJoin(note);
         if (state.Turn != _turn || state.Phase != Phase.Betting) { _turn = state.Turn; _turnStart = Time.time; if (me != null) SetRaise(state.MinRaiseTo); }
 
         string news = "";
-        if (state.Phase == Phase.Result) news = Result(state, me) + (me is { Stack: 0 } && me.Adding == 0 && Adds > 0 ? ". Add chips now to stay in." : "");
+        if (night is { Winner: not "" }) news = me is { Stack: > 0 } ? $"You win poker night and ${night.Pot:N0}!" : $"{night.Winner} wins poker night and ${night.Pot:N0}";
+        else if (state.Phase == Phase.Result) news = Result(state, me) + (me is { Stack: 0 } && me.Adding == 0 && Adds > 0 ? ". Add chips now to stay in." : "") + Out(night, me);
+        else if (night is { Started: false } && me != null) news = night.Waiting ? "Waiting for your friend to sit down" : "Poker night is about to start";
+        else if (me == null && night is { Started: true }) news = note ?? "You're watching poker night";
         else if (waiting) news = "You'll sit down when this hand is over";
         else if (me != null && state.Phase == Phase.Waiting) news = state.Broke && state.Seats.Count < 2 ? "You've cleaned everyone out. They'll be back tomorrow." : "The next hand is about to start";
         else if (me is { InHand: false }) news = "You're in from the next hand";
         // the box for buying in goes in the same place
-        if (me == null && !waiting) news = "";
+        if (_join.activeSelf) news = "";
         _news.text = news;
         _newsBox.SetActive(news != "");
 
@@ -352,11 +362,21 @@ internal sealed class PokerScreen
 
     private static string Best(int[] cards, int[] board) => HandRank.Describe(HandRank.Score(cards.Concat(board).ToArray()));
 
+    /// <summary>Who lost everything in this hand of a poker night.</summary>
+    private static string Out(NightState? night, SeatState? me)
+    {
+        if (night == null || night.Out.Count == 0) return "";
+        if (me is { Stack: 0 }) return ". You're out!";
+        return $". {string.Join(" and ", night.Out)} {(night.Out.Count == 1 ? "is" : "are")} out";
+    }
+
     private static string Result(TableState state, SeatState? me)
     {
-        var wins = state.Winners.GroupBy(w => w.Seat).Select(g => (Mine: g.Key == me?.Seat, g.First().Name, Amount: g.Sum(w => w.Amount), g.First().With)).ToList();
-        if (state.Winners.Any(w => w.Split)) return "Split: " + string.Join(", ", wins.Select(w => $"{(w.Mine ? "you" : w.Name)} ${w.Amount:N0}"));
-        return string.Join(". ", wins.Select(w => $"{(w.Mine ? "You win" : w.Name + " wins")} ${w.Amount:N0}{(string.IsNullOrEmpty(w.With) ? "" : $" with {w.With.ToLowerInvariant()}")}"));
+        var wins = state.Winners.GroupBy(w => (w.Seat, w.Split)).Select(g => (g.Key.Split, Mine: g.Key.Seat == me?.Seat, g.First().Name, Amount: g.Sum(w => w.Amount), g.First().With)).ToList();
+        // with side pots, one player can win alone what others can't, and share the rest
+        var parts = wins.Where(w => !w.Split).Select(w => $"{(w.Mine ? "You win" : w.Name + " wins")} ${w.Amount:N0}{(string.IsNullOrEmpty(w.With) ? "" : $" with {w.With.ToLowerInvariant()}")}").ToList();
+        if (wins.Any(w => w.Split)) parts.Add("Split: " + string.Join(", ", wins.Where(w => w.Split).Select(w => $"{(w.Mine ? "you" : w.Name)} ${w.Amount:N0}")));
+        return string.Join(". ", parts);
     }
 
     private void ShowJoin(string? note = null)
@@ -368,15 +388,18 @@ internal sealed class PokerScreen
             _tiers[i].image.color = i == _tier ? Red : Grey;
             _tiers[i].interactable = !others || i == _tier;
         }
-        bool enough = Cash >= Stakes.MinBuyIn;
-        _buyIn.gameObject.SetActive(enough);
-        _buyInText.text = $"${BuyIn:N0}";
+        bool enough = Cash >= Stakes.MinBuyIn, night = _tier == Table.NightTier, done = night && _state.NightDone;
+        _buyIn.gameObject.SetActive(enough && !night);
+        _buyInText.text = night ? $"${Table.NightBuyIn:N0} each, winner takes it all" : $"${BuyIn:N0}";
         _buyInText.color = enough ? Money : new Color(0.953f, 0.211f, 0.211f);
         if (note != null) _joinNote.text = note;
+        else if (done) _joinNote.text = "There's one poker night a day. Come back tomorrow.";
+        else if (!enough && night) _joinNote.text = $"You need ${Table.NightBuyIn:N0} in cash for poker night.";
         else if (!enough) _joinNote.text = $"You need at least ${Stakes.MinBuyIn:N0} in cash for these stakes.";
+        else if (night) _joinNote.text = "Four players, same chips. Lose them and you're out. The blinds go up every 4 hands.";
         else if (!others && Record is { Hands: > 0 } so) _joinNote.text = $"So far: {so.Hands:N0} hands, {so.Won:N0} won, ${Math.Abs(so.Net):N0} {(so.Net < 0 ? "down" : "up")}. Biggest pot ${so.BestPot:N0}.";
         else _joinNote.text = others ? $"{_state.Seats.First(s => !s.Bot).Name} picked these stakes." : "Your cash changes at the end of every hand, by what you won or lost.";
-        _sit.interactable = enough;
+        _sit.interactable = enough && !done;
     }
 
     /// <summary>Things that move on their own: name plates and the clock.</summary>

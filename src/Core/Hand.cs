@@ -10,6 +10,8 @@ public sealed class HandSeat
 {
     public int Seat, Stack, Bet, Total;
     public bool Folded, Acted;
+    /// <summary>What everyone had to match when they last chose something.</summary>
+    public int Seen;
     public int[] Cards = Array.Empty<int>();
     public bool AllIn => !Folded && Stack == 0;
 }
@@ -64,7 +66,7 @@ public sealed class Hand
     public int ToCall(int seat) => Math.Min(Seat(seat).Stack, Math.Max(0, CurrentBet - Seat(seat).Bet));
     public int MinRaiseTo => CurrentBet + _lastRaise;
     public int MaxRaiseTo(int seat) => Seat(seat).Bet + Seat(seat).Stack;
-    public bool CanRaise(int seat) => !Seat(seat).Acted && MaxRaiseTo(seat) > CurrentBet && _seats.Any(s => s.Seat != seat && !s.Folded && s.Stack > 0);
+    public bool CanRaise(int seat) => (!Seat(seat).Acted || CurrentBet - Seat(seat).Seen >= _lastRaise) && MaxRaiseTo(seat) > CurrentBet && _seats.Any(s => s.Seat != seat && !s.Folded && s.Stack > 0);
 
     /// <summary>False, and nothing happens, when the move isn't allowed.</summary>
     public bool Act(int seat, Move move, int raiseTo = 0)
@@ -88,6 +90,7 @@ public sealed class Hand
             default: return false;
         }
         s.Acted = true;
+        s.Seen = CurrentBet;
         Continue(seat);
         return true;
     }
@@ -99,7 +102,7 @@ public sealed class Hand
         if (Over || s == null || s.Folded) return;
         s.Folded = true;
         if (_seats.Count(x => !x.Folded) == 1) Finish();
-        else if (ToAct >= 0) ToAct = NextFrom(ToAct == seat ? seat : Before(ToAct));
+        else if (ToAct >= 0) Next(ToAct == seat ? seat : Before(ToAct));
     }
 
     /// <summary>Deals the flop, turn or river, or shows the cards after the river.</summary>
@@ -118,7 +121,23 @@ public sealed class Hand
     private void Continue(int from)
     {
         if (_seats.Count(s => !s.Folded) == 1) Finish();
-        else ToAct = NextFrom(from);
+        else Next(from);
+    }
+
+    private void Next(int from)
+    {
+        ToAct = NextFrom(from);
+        if (ToAct < 0) GiveBack();
+    }
+
+    /// <summary>Whatever nobody else matched was never really bet.</summary>
+    private void GiveBack()
+    {
+        var top = _seats.OrderByDescending(s => s.Total).Take(2).ToList();
+        int back = top[0].Total - top[1].Total;
+        top[0].Stack += back;
+        top[0].Total -= back;
+        top[0].Bet = Math.Max(0, top[0].Bet - back);
     }
 
     private int NextFrom(int seat)
@@ -149,12 +168,7 @@ public sealed class Hand
         ToAct = -1;
         Over = true;
         var live = _seats.Where(s => !s.Folded).ToList();
-
-        // whatever nobody else matched was never really bet
-        var top = _seats.OrderByDescending(s => s.Total).Take(2).ToList();
-        int back = top[0].Total - top[1].Total;
-        top[0].Stack += back;
-        top[0].Total -= back;
+        GiveBack();
 
         if (live.Count == 1) { Pay(live[0], Pot, ""); return; }
 

@@ -7,13 +7,14 @@ static class TableTests
         public readonly Table Table;
         public readonly Dictionary<string, Client> Players = new();
         public readonly Dictionary<string, int> Cash = new();
-        public double Now; public bool Open = true; public int Day = 1;
+        public double Now; public bool Open = true; public int Day = 1, Company = 1;
         public Func<Client, (Move, int)?> Play = c => (c.State!.ToCall > 0 ? Move.Call : Move.Check, 0);
         public Game(int seed = 3) { Table = new Table("t" + seed, new Random(seed)); Step(); }
         public Client Add(string id, int cash = 5000) { Cash[id] = cash; var c = Players[id] = new Client(id); Step(); return c; }
         public void Step(double dt = 0.1)
         {
             Now += dt;
+            Table.Company = Company;
             Table.Tick(Now, Open, Day);
             // everything goes through the text messages, like in the real game
             var text = Wire.Pack(Table.State());

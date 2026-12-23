@@ -24,6 +24,9 @@ public sealed class Record
         _paid = Math.Max(_paid, newest);
         Net += left;
         bool changed = left != 0;
+        // a night isn't about single hands: what it cost and what it won are both paid like this
+        if (left == Table.NightBuyIn * Table.Players || state.Night != null && left > 0) BestPot = Math.Max(BestPot, left);
+        if (state.Night != null) { _playing = ""; return changed; }
 
         string hand = $"{state.Table} {state.Hand}";
         var seat = state.Seats.FirstOrDefault(s => s.Id == me);
