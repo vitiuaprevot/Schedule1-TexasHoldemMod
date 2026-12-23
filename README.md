@@ -4,7 +4,7 @@ A mod for [Schedule I](https://store.steampowered.com/app/3164500/Schedule_I/) t
 
 This is an unofficial fan-made mod. It isn't made or supported by the game's developer.
 
-**Status: 0.3.1 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **Co-op didn't work in any version before 0.3.1,** so everyone needs this one.
+**Status: 0.3.2 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **Co-op didn't work in any version before 0.3.1,** so everyone needs this one.
 
 ## How it works
 
@@ -18,23 +18,23 @@ This is an unofficial fan-made mod. It isn't made or supported by the game's dev
   | $50 / $100 | $2,000 to $10,000 |
 
 - **Normal no-limit Texas Hold'em:** two cards each, five on the table, best five-card hand wins. The screen tells you what you have, and side pots and split pots are worked out for you.
-- **Your turn lasts 30 seconds.** After that you check if you can, and fold if you can't.
+- **Your turn lasts 30 seconds.** After that you check if you can, and fold if you can't. Miss two turns in a row and you lose your chair, with your chips turned back into cash.
 - **Your cash changes at the end of every hand,** by what you won or lost.
-- **Eight regulars** come and go, up to three at a time, and each plays differently: some fold a lot, some bluff, some call anything. They only bring so much money. Clean them all out and they'll be back the next day.
+- **Eight regulars,** six of them each day, up to three at the table with you. Each plays differently: some fold a lot, some bluff, some call anything. They only bring so much money. Clean them all out and they'll be back the next day.
 - **Read their faces.** Each regular has a small habit that shows up more when they're bluffing, so watch them before you call a big bet. It's a hint, never proof.
 - **Table talk:** the regulars chat, and you have four quick lines of your own that everyone at the table sees.
 - **Buy a round of drinks** for 3 big blinds, and the regulars play looser for the next 8 hands.
 - **Add chips** without getting up. In the middle of a hand, they arrive when it's over. If you lose everything, you have 12 seconds to add chips before you lose your chair.
 - **Show my chances** is a button that shows how often your hand would win. It only counts cards you can see.
-- **Your record** (hands, wins, money and biggest pot) is shown when you sit down.
-- **Leave with Esc** whenever you like. In the middle of a hand, that folds it and you lose what you've already bet.
+- **Your record** (hands, wins, money and biggest pot) is shown when you sit down, unless you're playing with a friend.
+- **Leave with Esc** whenever you like. Right-clicking doesn't make you leave. In the middle of a hand, that folds it and you lose what you've already bet.
 - **In co-op,** up to four players can sit at the same table and the regulars fill the other chairs. The first player to sit down picks the stakes. Players can go on alone if the regulars run out of money.
 
 The table is run by the host's game, which sends the cards to everyone's game. Nothing on screen shows you another player's cards before the end of the hand, but someone who tampers with their game could look. Play with people you trust.
 
 ## Install
 
-Everyone in the game needs the same version of all of these. If your versions differ, the table tells you when you look at it. You need the normal Steam version of the game (not the `alternate` beta branch).
+Everyone in the game needs the same version of all of these. If your versions differ, the table tells the player who joined when they look at it. The host can see it in `MelonLoader\Latest.log`. You need the normal Steam version of the game (not the `alternate` beta branch).
 
 1. Install [MelonLoader](https://github.com/LavaGang/MelonLoader/releases) 0.7.3.
 2. Install [S1API (Forked)](https://github.com/ifBars/S1API/releases) 3.2.5 by copying its `Mods` and `Plugins` folders into your Schedule I folder.
@@ -51,12 +51,13 @@ Start the game once with the mod, close it, and open `UserData\MelonPreferences.
 - `Sounds` (normally `true`): card and chip sounds at the table
 - `ShowOdds` (normally `false`): your chance of winning, same as the button at the table
 - `Record`: your results so far. Empty it to start over
-- `TestKeys` (normally `false`): **F3** takes you to the poker room, and pressing it again there takes you downstairs
+- `TestKeys` (normally `false`): **F3** takes you to the poker room, and pressing it again anywhere in the room takes you downstairs. It works for both players
 
 Saves are in `%USERPROFILE%\AppData\LocalLow\TVGS\Schedule I\Saves`.
 
 ## What changed
 
+- **0.3.2:** bug fixes. Right-clicking no longer throws you out of a hand. Regulars only think about the money they can really win. Bets nobody called always come back, and "Split" is only shown for real ties. Long names and hands fit on the screen, buttons go away as soon as you've used them, and being arrested or knocked out gets you up from the table properly.
 - **0.3.1:** bug fixes. Co-op never connected; the mod now uses the game's own lobby and no longer needs SteamNetworkLib. Leaving in the middle of a hand charges you straight away, and gives back any bet nobody called. A round of drinks lasts 8 full hands. The table no longer gets stuck when everyone's all in and someone leaves.
 - **0.3.0:** bluffing habits, table talk, rounds of drinks, adding chips at the table, your chances and your record. There's also a sign downstairs, and more time to buy back in after losing everything.
 - **0.2.0:** the table moved from the casino floor to its own room upstairs, with fewer people around it. Your cards and the table's cards are shown large on the screen, the cards that won light up, people no longer shake in their chairs, and cards and chips slide, flip and spin.

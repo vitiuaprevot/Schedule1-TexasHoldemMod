@@ -112,7 +112,7 @@ internal sealed class PokerScreen
         _pot = Text(middle, "", 24, Money, new Vector2(0, -83), new Vector2(600, 32));
 
         _newsBox = Box("News", _canvas, new Vector2(0.5f, 0), new Vector2(0, 246), new Vector2(900, 50), new Color(0, 0, 0, 0.8f)).gameObject;
-        _news = Text(_newsBox.transform, "", 24, Money, Vector2.zero, new Vector2(880, 50));
+        _news = Shrink(Text(_newsBox.transform, "", 24, Money, Vector2.zero, new Vector2(880, 50)), 15);
 
         _hint = Text(_canvas, "", 18, Color.white, new Vector2(-24, 20), new Vector2(400, 28), new Vector2(1, 0));
         _hint.alignment = TextAlignmentOptions.Right;
@@ -136,7 +136,7 @@ internal sealed class PokerScreen
         var hand = Box("Hand", _canvas, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(1040, 236), new Color(0, 0, 0, 0.88f), "Rectangle_RoundedEdges_Top");
         _hand = hand.gameObject;
         for (int i = 0; i < 2; i++) _cards[i] = CardImage(hand, new Vector2(-440 + i * 138, 16), new Vector2(130, 184));
-        _handName = Text(hand, "", 18, Gold, new Vector2(-371, -96), new Vector2(300, 28));
+        _handName = Shrink(Text(hand, "", 18, Gold, new Vector2(-371, -96), new Vector2(300, 28)), 12);
         _stack = Text(hand, "", 24, Money, new Vector2(-105, 70), new Vector2(210, 34));
         Text(hand, "Your chips", 15, Soft, new Vector2(-105, 44), new Vector2(210, 24));
         _odds = Text(hand, "", 17, Color.white, new Vector2(-105, 14), new Vector2(210, 26));
@@ -317,7 +317,8 @@ internal sealed class PokerScreen
         WhenSeen(_handName, !cards ? "" : me.Folded ? "Folded" : Best(me.Cards, state.Board));
         _stack.text = $"${me.Stack:N0}";
         bool turn = state.Phase == Phase.Betting && state.ToAct == me.Seat;
-        _actions.SetActive(turn);
+        // gone once it's clicked, but back if the host never heard it
+        _actions.SetActive(turn && !(Acted && Time.unscaledTime < _actedAt + 3));
         _time.transform.parent.gameObject.SetActive(turn);
         if (!turn) return;
         _callText.text = state.ToCall == 0 ? "CHECK" : state.ToCall >= me.Stack ? $"ALL IN  ${me.Stack:N0}" : $"CALL  ${state.ToCall:N0}";
@@ -353,9 +354,9 @@ internal sealed class PokerScreen
 
     private static string Result(TableState state, SeatState? me)
     {
-        var wins = state.Winners.GroupBy(w => w.Seat).Select(g => (Mine: g.Key == me?.Seat, Name: state.Seats.FirstOrDefault(s => s.Seat == g.Key)?.Name ?? "Someone", Amount: g.Sum(w => w.Amount), g.First().With)).ToList();
-        if (wins.Count > 1) return "Split: " + string.Join(", ", wins.Select(w => $"{(w.Mine ? "you" : w.Name)} ${w.Amount:N0}"));
-        return string.Concat(wins.Select(w => $"{(w.Mine ? "You win" : w.Name + " wins")} ${w.Amount:N0}{(string.IsNullOrEmpty(w.With) ? "" : $" with {w.With.ToLowerInvariant()}")}"));
+        var wins = state.Winners.GroupBy(w => w.Seat).Select(g => (Mine: g.Key == me?.Seat, g.First().Name, Amount: g.Sum(w => w.Amount), g.First().With)).ToList();
+        if (state.Winners.Any(w => w.Split)) return "Split: " + string.Join(", ", wins.Select(w => $"{(w.Mine ? "you" : w.Name)} ${w.Amount:N0}"));
+        return string.Join(". ", wins.Select(w => $"{(w.Mine ? "You win" : w.Name + " wins")} ${w.Amount:N0}{(string.IsNullOrEmpty(w.With) ? "" : $" with {w.With.ToLowerInvariant()}")}"));
     }
 
     private void ShowJoin(string? note = null)
@@ -428,11 +429,15 @@ internal sealed class PokerScreen
     // ---- raising ----
 
     private readonly List<GameObject> _presets = new();
+    private float _actedAt;
+    /// <summary>Whether this player already chose for this turn.</summary>
+    public bool Acted { get; set; }
 
     private void Do(Move move)
     {
         if (_state == null) return;
         _actions.SetActive(false);
+        _actedAt = Time.unscaledTime;
         Act?.Invoke(move, move == Move.Raise ? _raiseTo : 0);
     }
 
@@ -519,6 +524,16 @@ internal sealed class PokerScreen
         return text;
     }
 
+    /// <summary>Stays on one line, in smaller letters when it's long.</summary>
+    private static TextMeshProUGUI Shrink(TextMeshProUGUI text, float smallest)
+    {
+        text.enableWordWrapping = false;
+        text.enableAutoSizing = true;
+        text.fontSizeMax = text.fontSize;
+        text.fontSizeMin = smallest;
+        return text;
+    }
+
     private Button Press(Transform parent, string words, Vector2 at, Vector2 size, Color color, Action pressed, out TextMeshProUGUI label)
     {
         var box = Box(words, parent, new Vector2(0.5f, 0.5f), at, size, color);
@@ -564,9 +579,9 @@ internal sealed class PokerScreen
         var box = Box("Player", _canvas, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(190, 84), new Color(0, 0, 0, 0.7f));
         box.anchorMin = box.anchorMax = Vector2.zero;
         var plate = new Plate { Box = box, Back = box.GetComponent<Image>() };
-        plate.Name = Text(box, "", 17, Color.white, new Vector2(0, 26), new Vector2(180, 24));
+        plate.Name = Shrink(Text(box, "", 17, Color.white, new Vector2(0, 26), new Vector2(180, 24)), 11);
         plate.Stack = Text(box, "", 21, Money, new Vector2(0, 2), new Vector2(180, 28));
-        plate.Last = Text(box, "", 14, Soft, new Vector2(0, -23), new Vector2(184, 22));
+        plate.Last = Shrink(Text(box, "", 14, Soft, new Vector2(0, -23), new Vector2(184, 22)), 9);
         for (int i = 0; i < 2; i++) plate.Cards[i] = CardImage(box, new Vector2(136 + i * 78, 0), new Vector2(74, 104));
         plate.Time = Box("Left", box, new Vector2(0, 0), new Vector2(7, 3), new Vector2(176, 4), Gold).GetComponent<Image>();
         return plate;

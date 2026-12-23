@@ -91,6 +91,50 @@ static class FixTests
     int shown = a.Seat!.Stack; int adds = Math.Max(0, Math.Min(200, Math.Min(1000, cash) - a.Seat.Stack - a.Seat.Adding)); a.AddChips(adds); g.Until(() => a.State!.Phase != Phase.Result, 30);
 
     check("sitting back down shows the chips just bought", shown == cash); return; } });
+        Try("14", () => {
+            // seat 0 is all in for 100; the others keep betting on the side
+            var h = new Hand(new List<(int, int)> { (0, 100), (1, 1000), (2, 1000) }, 0, 5, 10, Enumerable.Range(0, 52).ToArray());
+            h.Act(0, Move.Call); h.Act(1, Move.Raise, 400); h.Act(2, Move.Call);
+            check("a regular with few chips only counts the money they can win", h.ToAct == 0 && BotView.From(h, 0, 10) is { ToCall: 90, Pot: 210 }); });
+        Try("15", () => {
+            var h = new Hand(new List<(int, int)> { (0, 1000), (1, 1000), (2, 1000) }, 0, 5, 10, Enumerable.Range(0, 52).ToArray());
+            h.Act(0, Move.Raise, 500); h.Act(1, Move.Raise, 1000); h.Leave(1); h.Act(2, Move.Fold);
+            check("what nobody called comes back even after leaving", h.Over && h.Seat(1).Stack == 500);
+            h = new Hand(new List<(int, int)> { (0, 1000), (1, 1000), (2, 100), (3, 50) }, 0, 5, 10, Enumerable.Range(0, 52).ToArray());
+            while (h.ToAct != 1) h.Act(h.ToAct, h.ToAct == 0 ? Move.Fold : Move.Call);
+            h.Act(1, Move.Raise, 1000); h.Leave(1); while (!h.Over) if (h.ToAct < 0) h.Deal(); else h.Act(h.ToAct, h.ToCall(h.ToAct) == 0 ? Move.Check : Move.Call);
+            check("and with others still playing", h.Seat(1).Stack == 900 && h.Seats.Sum(s => s.Stack) == 2150); });
+        Try("16", () => {
+            var g = new TableTests.Game(21); double before = g.Table.RegularsLeft; var a = g.Add("A"); a.Sit("A", 0, 500); g.Step(); g.Step();
+            check("a regular who gives up a chair takes their money home", g.Bots == 3 && g.Table.RegularsLeft > before + 0.5); });
+        Try("17", () => {
+            var g = Two(22, out var a, out var b); g.Play = c => c.Id == "A" ? (Move.Fold, 0) : Passive(c); g.Until(() => g.Table.State().Phase == Phase.Result, 100);
+            b.Leave(); g.Step(); g.Step();
+            check("a winner who leaves still has a name", b.Seat == null && a.State!.Winners is [{ Name: "B" }]); });
+        Try("18", () => {
+            var g = new TableTests.Game(33); var a = g.Add("A", 99999); g.Play = c => c.State!.ToCall > 0 ? (Move.Fold, 0) : (Move.Check, 0); a.Sit("A", 0, 1000); g.Until(() => g.Table.State() is { Phase: Phase.Betting, Hand: 1 }, 60); a.Round();
+            var with = new HashSet<int>(); g.Until(() => { var s = g.Table.State(); if (s.Phase == Phase.Betting && s.Drinks > 0 && s.Hand > 1) with.Add(s.Hand); return s.Hand > 13; }, 3000);
+            check("a round bought in the middle of a hand lasts eight more", with.Count == 8); });
+        Try("19", () => {
+            var h = new Hand(new List<(int, int)> { (0, 100), (1, 300), (2, 300) }, 0, 5, 10, HandTests.Deck("2c 7d 9h Js Kd", "Ac Ad", "Qc Qd", "3c 4d"));
+            h.Act(0, Move.Raise, 100); h.Act(1, Move.Raise, 300); h.Act(2, Move.Call); while (!h.Over) h.Deal();
+            check("winning different pots isn't a split", h.Winners.Count == 2 && h.Winners.All(w => !w.Split));
+            h = new Hand(new List<(int, int)> { (0, 100), (1, 100) }, 0, 5, 10, HandTests.Deck("2c 7d 9h Js Kd", "Ac 4d", "Ad 4c"));
+            while (!h.Over) if (h.ToAct < 0) h.Deal(); else h.Act(h.ToAct, h.ToCall(h.ToAct) == 0 ? Move.Check : Move.Call);
+            check("sharing one is", h.Winners.Count == 2 && h.Winners.All(w => w.Split)); });
+        Try("20", () => {
+            var g = new TableTests.Game(41); var a = g.Add("A", 50000); a.Sit("A", 0, 500); bool ok = true, saw = false;
+            g.Until(() => { var s = g.Table.State(); foreach (var x in s.Seats.Where(x => x.Tell)) { saw = true; ok &= x.Last != ""; } if (a.Seat == null) a.Sit("A", 0, 500); return s.Hand > 150; }, 9000);
+            check("a habit is over once the next card is dealt", saw && ok); });
+        Try("21", () => {
+            var g = Two(23, out var a, out var b); g.Until(() => a.MyTurn, 60); bool before = !a.Acted; a.Act(Move.Call); bool now = a.Acted; g.Step(); g.Step();
+            check("the buttons go once you've chosen", before && now && !a.MyTurn); g.Play = c => c.Id == "B" ? Passive(c) : null; g.Until(() => a.MyTurn, 60); check("and are back for the next turn", a.MyTurn && !a.Acted); });
+        Try("22", () => {
+            var t = new Table("t", new Random(1)); t.Tick(0, true, 1); var a = new Client("A"); var b = new Client("B"); int paid = 0; double now = 0;
+            a.Receive(t.State()); b.Receive(t.State()); a.Sit("A", 0, 1000); b.Sit("B", 0, 1000); t.Handle("A", a.Outbox); t.Handle("B", b.Outbox); t.Tick(1, true, 1); a.Receive(t.State()); b.Receive(t.State());
+            a.Round(); t.Handle("A", a.Outbox); // A's game hangs for a while
+            for (int i = 0; i < 40000 && b.State!.Payments.Where(p => p.Id == "B").Select(p => p.N).DefaultIfEmpty(0).Max() < 20; i++) { t.Tick(now += 0.5, true, 1); b.Receive(t.State()); if (b.Seat == null) b.Sit("B", 0, 1000); if (b.MyTurn) b.Act(b.State!.CanRaise ? Move.Raise : b.State.ToCall > 0 ? Move.Call : Move.Check, b.State.MinRaiseTo); t.Handle("B", b.Outbox); }
+            paid = a.Receive(t.State()); check("a payment waits until it's been taken", paid <= -30); });
         Try("soak", () => Soak(check));
     }
     static bool Stuck(out string how)

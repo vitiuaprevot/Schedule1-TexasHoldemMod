@@ -11,6 +11,7 @@ internal sealed class Lobby : IDisposable
     private readonly string _version;
     private readonly SteamRoom _room = new("TexasHoldem_");
     private bool _announced;
+    private string _told = "";
 
     public Lobby(string version) => _version = version;
 
@@ -18,12 +19,22 @@ internal sealed class Lobby : IDisposable
 
     public void Tick()
     {
-        if (!Active) { _announced = false; return; }
+        if (!Active) { _announced = false; _told = ""; return; }
+        Announce();
         if (_announced) return;
         _announced = true;
         Clear();
         _room.Write("Version", _version);
-        MelonLogger.Msg($"In a co-op lobby with {_room.Others.Count} other player(s). {(_room.IsHost ? "This is the host." : "")}");
+    }
+
+    /// <summary>Says in the log who's there, and again whenever that changes.</summary>
+    private void Announce()
+    {
+        var others = _room.Others.Select(id => _room.From(id, "Version")).Select(v => v == "" ? "without the poker mod" : v == _version ? "with the same version" : $"with poker {v}").ToList();
+        var text = $"In a co-op lobby{(_room.IsHost ? " as the host" : "")}. Other players: {(others.Count == 0 ? "none yet" : string.Join(", ", others))}. You have poker {_version}.";
+        if (text == _told) return;
+        _told = text;
+        MelonLogger.Msg(text);
     }
 
     /// <summary>This player's Steam id, the same one the others see.</summary>

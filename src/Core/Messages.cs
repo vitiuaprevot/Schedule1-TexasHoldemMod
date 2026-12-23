@@ -119,6 +119,7 @@ public static class Wire
 public sealed class Client
 {
     private int _sent, _paid, _asked, _tier = -1;
+    private (string Table, int Hand, int Turn) _acted;
 
     /// <param name="start">Must be higher than any number this player used before, so the table listens after they come back.</param>
     public Client(string id, int start = 0) { Id = id; _sent = start; }
@@ -129,6 +130,9 @@ public sealed class Client
     public List<Command> Outbox { get; } = new();
     public SeatState? Seat => State?.Seats.FirstOrDefault(s => s.Id == Id);
     public bool MyTurn => State is { Phase: Phase.Betting } s && Seat is { InHand: true } me && s.ToAct == me.Seat;
+
+    /// <summary>Already chose what to do this turn, and the table hasn't answered.</summary>
+    public bool Acted => State is { } s && _acted == (s.Table, s.Hand, s.Turn);
 
     /// <summary>Asked for something that has to do with money, and the table hasn't answered. Until then the numbers on the screen are old.</summary>
     public bool Busy => State != null && _asked > State.Heard.GetValueOrDefault(Id);
@@ -179,7 +183,12 @@ public sealed class Client
     public void Say(int line) => Send(new Command { Kind = "say", To = line });
     public void Round() { if (!Busy) Ask(new Command { Kind = "round" }); }
     public void AddChips(int amount) { if (!Busy) Ask(new Command { Kind = "add", BuyIn = amount }); }
-    public void Act(Move move, int to = 0) => Send(new Command { Kind = "move", Move = move, To = to, Hand = State?.Hand ?? 0, Turn = State?.Turn ?? 0 });
+    public void Act(Move move, int to = 0)
+    {
+        if (State is not { } s) return;
+        _acted = (s.Table, s.Hand, s.Turn);
+        Send(new Command { Kind = "move", Move = move, To = to, Hand = s.Hand, Turn = s.Turn });
+    }
 
     private void Ask(Command c)
     {

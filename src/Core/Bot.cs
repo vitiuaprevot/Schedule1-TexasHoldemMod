@@ -34,9 +34,10 @@ public static class Regulars
 }
 
 /// <summary>What a regular is allowed to know: their own cards and what's on the table.</summary>
+/// <param name="Pot">As much of it as they could win.</param>
 public sealed record BotView(int[] Cards, int[] Board, int Pot, int ToCall, int CurrentBet, int MinRaiseTo, int MaxRaiseTo, bool CanRaise, int BigBlind, int Others)
 {
-    public static BotView From(Hand h, int seat, int bigBlind) => new(h.Seat(seat).Cards, h.Board.ToArray(), h.Pot, h.ToCall(seat), h.CurrentBet,
+    public static BotView From(Hand h, int seat, int bigBlind) => new(h.Seat(seat).Cards, h.Board.ToArray(), h.CanWin(seat), h.ToCall(seat), h.CurrentBet,
         h.MinRaiseTo, h.MaxRaiseTo(seat), h.CanRaise(seat), bigBlind, h.Seats.Count(s => s.Seat != seat && !s.Folded));
 }
 

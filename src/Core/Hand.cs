@@ -14,7 +14,9 @@ public sealed class HandSeat
     public bool AllIn => !Folded && Stack == 0;
 }
 
-public sealed record Win(int Seat, int Amount, string With);
+/// <param name="Split">Whether they shared a pot with someone who had the same.</param>
+/// <param name="Name">Filled in by the table, because a winner can leave.</param>
+public sealed record Win(int Seat, int Amount, string With, bool Split = false, string Name = "");
 
 /// <summary>One hand of no-limit hold'em, from the blinds to who gets the pot.</summary>
 public sealed class Hand
@@ -54,6 +56,8 @@ public sealed class Hand
     /// <summary>Seats that turn their cards over at the end.</summary>
     public List<int> Shown { get; } = new();
     public int Pot => _seats.Sum(s => s.Total);
+    /// <summary>What someone could win if they call now. With few chips, that isn't the whole pot.</summary>
+    public int CanWin(int seat) { int mine = Seat(seat).Total + ToCall(seat); return _seats.Sum(s => Math.Min(s.Total, mine)); }
 
     public HandSeat Seat(int seat) => _seats.First(s => s.Seat == seat);
     public int Net(int seat) => Seat(seat).Stack - _start[seat];
@@ -148,12 +152,9 @@ public sealed class Hand
 
         // whatever nobody else matched was never really bet
         var top = _seats.OrderByDescending(s => s.Total).Take(2).ToList();
-        if (!top[0].Folded || live.Count == 1)
-        {
-            int back = top[0].Total - top[1].Total;
-            top[0].Stack += back;
-            top[0].Total -= back;
-        }
+        int back = top[0].Total - top[1].Total;
+        top[0].Stack += back;
+        top[0].Total -= back;
 
         if (live.Count == 1) { Pay(live[0], Pot, ""); return; }
 
@@ -162,6 +163,7 @@ public sealed class Hand
         int below = 0;
         var levels = live.Select(s => s.Total).Distinct().OrderBy(t => t).ToList();
         var won = new Dictionary<HandSeat, int>();
+        var shared = new HashSet<HandSeat>();
         foreach (int level in levels)
         {
             int upTo = level == levels[^1] ? int.MaxValue : level;
@@ -169,16 +171,17 @@ public sealed class Hand
             var able = live.Where(s => s.Total >= level).ToList();
             int best = able.Max(s => scores[s]);
             var winners = InOrderAfter(_button).Where(s => able.Contains(s) && scores[s] == best).ToList();
+            if (winners.Count > 1) shared.UnionWith(winners);
             for (int i = 0; i < winners.Count; i++)
                 won[winners[i]] = won.GetValueOrDefault(winners[i]) + pot / winners.Count + (i < pot % winners.Count ? 1 : 0);
             below = level;
         }
-        foreach (var (seat, amount) in won.OrderByDescending(w => scores[w.Key])) Pay(seat, amount, HandRank.Describe(scores[seat]));
+        foreach (var (seat, amount) in won.OrderByDescending(w => scores[w.Key])) Pay(seat, amount, HandRank.Describe(scores[seat]), shared.Contains(seat));
     }
 
-    private void Pay(HandSeat s, int amount, string with)
+    private void Pay(HandSeat s, int amount, string with, bool split = false)
     {
         s.Stack += amount;
-        if (amount > 0) Winners.Add(new Win(s.Seat, amount, with));
+        if (amount > 0) Winners.Add(new Win(s.Seat, amount, with, split));
     }
 }

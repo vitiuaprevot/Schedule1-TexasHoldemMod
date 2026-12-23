@@ -7,7 +7,7 @@ static class HandTests
     static int Score(string s) => HandRank.Score(Cs(s));
 
     /// <summary>A deck that deals the given hole cards (in dealing order of seats) and board.</summary>
-    static int[] Deck(string board, params string[] holes)
+    internal static int[] Deck(string board, params string[] holes)
     {
         var top = new List<int>();
         foreach (var h in holes) top.AddRange(Cs(h));

@@ -22,7 +22,7 @@ namespace TexasHoldem;
 /// <summary>The host's game runs the table. Every game, the host's too, shows it and sends what its player wants to do.</summary>
 public sealed class PokerMod : MelonMod
 {
-    public const string Version = "0.3.1";
+    public const string Version = "0.3.2";
     private const string ScreenName = "TexasHoldem";
 
     private readonly Lobby _lobby = new(Version);
@@ -78,10 +78,10 @@ public sealed class PokerMod : MelonMod
     public override void OnUpdate()
     {
         if (!_inGame || GamePlayer.Local == null) return;
-        if (Settings.TestKeys && Keyboard.current is { } keys && keys.f3Key.wasPressedThisFrame) Safely("go to the table", () =>
+        if (Settings.TestKeys && !_open && Keyboard.current is { } keys && keys.f3Key.wasPressedThisFrame) Safely("go to the table", () =>
         {
-            // at the door already: on to the sign downstairs
-            bool there = Vector3.Distance(PlayerMovement.Instance.transform.position, new Vector3(13.5f, 5, 92.6f)) < 2;
+            // in the room already: on to the sign downstairs
+            bool there = Vector3.Distance(PlayerMovement.Instance.transform.position, TableScene.Place) < 9 && PlayerMovement.Instance.transform.position.y > 3.5f;
             PlayerMovement.Instance.Teleport(there ? new Vector3(20, 1.6f, 94) : new Vector3(13.5f, 4.4f, 92.6f), Quaternion.LookRotation(there ? Vector3.left : Vector3.back), true);
         });
         if (Time.unscaledTime >= _nextSlow)
@@ -231,7 +231,10 @@ public sealed class PokerMod : MelonMod
         if (_waiting && Time.unscaledTime > _stopWaiting) { _waiting = false; _me.Leave(); _note = "The table didn't answer. Try again."; }
         if (_waiting && _me.TurnedAway) { _waiting = false; _me.Leave(); _note = $"Someone just picked ${Table.Tiers[_me.State.Tier].Small} / ${Table.Tiers[_me.State.Tier].Big}. Choose how many chips to buy."; }
         if (!CasinoOpen && Seat == null) { Close(); return; }
+        // arrested or knocked out: the game moves them, so they can't stay in the chair
+        if (GamePlayer.Local.IsArrested || GamePlayer.Local.IsUnconscious || !GamePlayer.Local.Health.IsAlive) { GetUp(); return; }
         _screen!.Busy = _me.Busy;
+        _screen.Acted = _me.Acted;
         _screen.Show(_me.State, Seat, _waiting && Seat == null, _note);
     }
 
@@ -271,12 +274,16 @@ public sealed class PokerMod : MelonMod
     {
         if (!_open || action.Used) return;
         action.Use();
-        Safely("leave the table", () =>
-        {
-            if (Seat != null || _waiting) _me!.Leave();
-            _leaving = true;
-            Close();
-        });
+        // the right mouse button does this too, and it's too easy to lose a hand that way
+        if (action.Type == ExitType.Secondary && (Seat != null || _waiting)) return;
+        Safely("leave the table", GetUp);
+    }
+
+    private void GetUp()
+    {
+        if (Seat != null || _waiting) _me!.Leave();
+        _leaving = true;
+        Close();
     }
 
     private void Safely(string what, Action action)
