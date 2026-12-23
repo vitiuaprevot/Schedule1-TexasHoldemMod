@@ -130,6 +130,8 @@ internal static class Room
         Block("Sofa arm 2", 0.02f, 0.3f, 2.02f, 0.78f, 0.6f, 2.2f, red);
     }
 
+    public static readonly Vector3 BarPlace = new(13.3f, Floor + 1.1f, 85.4f), DoorPlace = new(13.5f, Floor + 1.3f, 91);
+
     private static void Bar(Transform room, Material wood, Material gold)
     {
         Shapes.Box(room, "Bar", new(12.65f, Floor, South + 0.03f), new(14.05f, Floor + 0.9f, 85.6f), wood, 0.7f);

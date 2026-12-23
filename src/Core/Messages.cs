@@ -25,11 +25,18 @@ public sealed class SeatState
     public bool Folded { get; set; }
     public bool Shown { get; set; }
     public string Last { get; set; } = "";
+    /// <summary>They're doing the thing they do when they've got nothing. Usually.</summary>
+    public bool Tell { get; set; }
+    public string Says { get; set; } = "";
+    /// <summary>Goes up with everything that's said, so the same words twice count twice.</summary>
+    public int SaidNo { get; set; }
+    /// <summary>Chips they get when the hand is over.</summary>
+    public int Adding { get; set; }
     /// <summary>Always there for real players, so their own game can show them. Regulars' cards only once they're turned over.</summary>
     public int[] Cards { get; set; } = Array.Empty<int>();
 }
 
-/// <summary>Money a player won or lost in one hand.</summary>
+/// <summary>Cash for a player to take or hand over: what a hand won or lost, or a round of drinks.</summary>
 public sealed record Payment(int N, string Id, int Amount);
 
 /// <summary>Everything the players may know about the table.</summary>
@@ -50,6 +57,8 @@ public sealed class TableState
     public int MaxRaiseTo { get; set; }
     public bool CanRaise { get; set; }
     public bool Broke { get; set; }
+    /// <summary>For how many more hands the regulars feel the last round.</summary>
+    public int Drinks { get; set; }
     public List<SeatState> Seats { get; set; } = new();
     public List<Win> Winners { get; set; } = new();
     public List<Payment> Payments { get; set; } = new();
@@ -139,6 +148,10 @@ public sealed class Client
 
     public void Sit(string name, int tier, int buyIn) => Send(new Command { Kind = "sit", Name = name, Tier = tier, BuyIn = buyIn });
     public void Leave() => Send(new Command { Kind = "leave" });
+    /// <param name="line">Which of <see cref="Talk.Quick"/>.</param>
+    public void Say(int line) => Send(new Command { Kind = "say", To = line });
+    public void Round() => Send(new Command { Kind = "round" });
+    public void AddChips(int amount) => Send(new Command { Kind = "add", BuyIn = amount });
     public void Act(Move move, int to = 0) => Send(new Command { Kind = "move", Move = move, To = to, Hand = State?.Hand ?? 0, Turn = State?.Turn ?? 0 });
 
     private void Send(Command c)

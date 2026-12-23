@@ -28,12 +28,17 @@ internal sealed class PokerScreen
     private readonly Slider _buyIn;
     private readonly TextMeshProUGUI _buyInText, _joinNote;
     private readonly Button _sit;
+    // talking, drinks and chips
+    private readonly GameObject _side;
+    private readonly Button _round, _add;
+    private readonly TextMeshProUGUI _roundText, _addText, _oddsText;
+    private readonly Bubble[] _bubbles = new Bubble[Table.Chairs];
     // playing
     private readonly GameObject _hand, _actions;
     private readonly GameObject _middle;
     private readonly Image[] _board = new Image[5];
     private readonly Image[] _cards = new Image[2];
-    private readonly TextMeshProUGUI _handName, _stack, _callText, _raiseText, _raiseAmount;
+    private readonly TextMeshProUGUI _handName, _stack, _odds, _callText, _raiseText, _raiseAmount;
     private readonly Button _fold, _call, _raise;
     private readonly Slider _raiseSlider;
     private readonly Image _time;
@@ -47,8 +52,18 @@ internal sealed class PokerScreen
         public readonly Image[] Cards = new Image[2];
     }
 
+    private sealed class Bubble
+    {
+        public RectTransform Box = null!;
+        public TextMeshProUGUI Words = null!;
+        public int No = -1;
+        public float Until;
+    }
+
+    private string _oddsFor = "";
     private int _tier, _turn = -1, _raiseTo;
-    private float _turnStart, _cardsAt;
+    private float _turnStart, _cardsAt, _allSeenAt;
+    private readonly Dictionary<TextMeshProUGUI, string> _later = new();
     private readonly float[] _boardAt = new float[5];
     private int _handShown = -1, _boardShown;
     private bool _setting;
@@ -56,6 +71,9 @@ internal sealed class PokerScreen
 
     public Action<int, int>? SitDown;
     public Action<Move, int>? Act;
+    public Action<int>? Say, AddChips;
+    public Action? Round;
+    public Record? Record;
 
     public static TMP_FontAsset Font
     {
@@ -121,6 +139,7 @@ internal sealed class PokerScreen
         _handName = Text(hand, "", 18, Gold, new Vector2(-371, -96), new Vector2(300, 28));
         _stack = Text(hand, "", 24, Money, new Vector2(-105, 70), new Vector2(210, 34));
         Text(hand, "Your chips", 15, Soft, new Vector2(-105, 44), new Vector2(210, 24));
+        _odds = Text(hand, "", 17, Color.white, new Vector2(-105, 14), new Vector2(210, 26));
         var actions = new GameObject("Actions").AddComponent<RectTransform>();
         actions.SetParent(hand, false);
         actions.sizeDelta = Vector2.zero;
@@ -141,6 +160,27 @@ internal sealed class PokerScreen
         var bar = Box("Time", hand, new Vector2(0.5f, 0), new Vector2(140, 16), new Vector2(690, 6), new Color(1, 1, 1, 0.12f));
         _time = Box("Left", bar, new Vector2(0, 0.5f), Vector2.zero, new Vector2(690, 6), Gold).GetComponent<Image>();
         _time.rectTransform.pivot = new Vector2(0, 0.5f);
+
+        var side = Box("Side", _canvas, new Vector2(0, 0), new Vector2(24, 24), new Vector2(340, 256), Panel);
+        _side = side.gameObject;
+        for (int i = 0; i < Talk.Quick.Length; i++)
+        {
+            int line = i;
+            Press(side, Talk.Quick[i], new Vector2(i % 2 * 160 - 80, 99 - i / 2 * 46), new Vector2(152, 38), Grey, () => Say?.Invoke(line), out var label);
+            label.fontSize = 16;
+        }
+        _round = Press(side, "", new Vector2(0, 4), new Vector2(312, 38), Grey, () => Round?.Invoke(), out _roundText);
+        _add = Press(side, "", new Vector2(0, -42), new Vector2(312, 38), Grey, () => AddChips?.Invoke(Adds), out _addText);
+        Press(side, "", new Vector2(0, -88), new Vector2(312, 38), Grey, () => { Settings.Odds = !Settings.Odds; _oddsFor = ""; ShowSide(); }, out _oddsText);
+        _roundText.fontSize = _addText.fontSize = _oddsText.fontSize = 16;
+
+        for (int i = 0; i < _bubbles.Length; i++)
+        {
+            var box = Box("Says", _canvas, new Vector2(0.5f, 0), Vector2.zero, new Vector2(200, 42), new Color(0.95f, 0.95f, 0.92f, 0.95f));
+            box.anchorMin = box.anchorMax = Vector2.zero;
+            _bubbles[i] = new Bubble { Box = box, Words = Text(box, "", 18, new Color(0.08f, 0.08f, 0.08f), Vector2.zero, new Vector2(600, 42)) };
+            box.gameObject.SetActive(false);
+        }
         Close();
     }
 
@@ -161,9 +201,57 @@ internal sealed class PokerScreen
         }
     }
 
+    private SeatState? _mine;
+
+    /// <summary>How many chips one click adds: another smallest buy-in, as far as the limit and your cash allow.</summary>
+    private int Adds => _mine is not { } me || _state is not { } s ? 0
+        : Math.Max(0, Math.Min(Table.Tiers[s.Tier].MinBuyIn, Math.Min(Table.Tiers[s.Tier].MaxBuyIn, Cash - Spent(s, me)) - me.Stack - me.Adding));
+
+    /// <summary>What's in the pot is still in your pocket until the hand is over.</summary>
+    private static int Spent(TableState s, SeatState me) => s.Phase == Phase.Betting && me.InHand ? me.Total : 0;
+
+    private void ShowSide()
+    {
+        _side.SetActive(_mine != null);
+        if (_mine is not { } me || _state is not { } s) return;
+        int price = Table.Tiers[s.Tier].Big * Table.RoundCosts;
+        bool canBuy = s.Drinks == 0 && Cash - Spent(s, me) - me.Stack - me.Adding >= price;
+        _round.interactable = canBuy;
+        _roundText.text = s.Drinks > 0 ? $"Everyone's had a drink ({s.Drinks} hands)" : canBuy ? $"Buy a round of drinks  ${price}" : $"A round costs ${price} on top of your chips";
+        _add.interactable = Adds > 0;
+        _addText.text = me.Adding > 0 ? $"${me.Adding:N0} more after this hand" : Adds > 0 ? $"Add chips  ${Adds:N0}" : me.Stack >= Table.Tiers[s.Tier].MaxBuyIn ? "You have all the chips you can buy" : "No cash left for more chips";
+        _oddsText.text = Settings.Odds ? "Hide my chances" : "Show my chances";
+        ShowOdds(s, me);
+    }
+
+    /// <summary>Your chance against the cards you can see and any you can't. It knows no more than you do.</summary>
+    private void ShowOdds(TableState s, SeatState me)
+    {
+        int others = s.Seats.Count(x => x.InHand && !x.Folded && x.Seat != me.Seat);
+        bool show = Settings.Odds && s.Phase == Phase.Betting && me.InHand && !me.Folded && me.Cards.Length == 2 && others > 0;
+        var shown = s.Seats.Where(x => x.Shown && !x.Folded && x.Seat != me.Seat && x.Cards.Length == 2).SelectMany(x => x.Cards).ToArray();
+        string want = show ? $"{s.Hand} {s.Board.Length} {others} {shown.Length}" : "";
+        if (want == _oddsFor && want != "") return;
+        _oddsFor = want;
+        WhenSeen(_odds, show ? $"Wins {Bot.Chance(me.Cards, s.Board, others, new System.Random(), 1200, shown) * 100:F0}%" : "");
+    }
+
     public void Show(TableState state, SeatState? me, bool waiting, string? note)
     {
         _state = state;
+        _mine = me;
+        foreach (var bubble in _bubbles.Select((b, i) => (b, Seat: state.Seats.FirstOrDefault(x => x.Seat == i))))
+        {
+            if (bubble.Seat == null) { bubble.b.No = 0; bubble.b.Until = 0; continue; }
+            if (bubble.Seat.SaidNo == bubble.b.No) continue;
+            // nothing that was said before I got here
+            bool old = bubble.b.No < 0;
+            bubble.b.No = bubble.Seat.SaidNo;
+            if (old || bubble.Seat.Says == "") continue;
+            bubble.b.Words.text = bubble.Seat.Says;
+            bubble.b.Box.sizeDelta = new Vector2(bubble.b.Words.preferredWidth + 36, 42);
+            bubble.b.Until = Time.time + 2.2f + bubble.Seat.Says.Length * 0.05f;
+        }
         bool others = state.Seats.Any(s => !s.Bot);
         if (others) _tier = state.Tier;
         var stakes = Table.Tiers[others ? state.Tier : _tier];
@@ -174,9 +262,11 @@ internal sealed class PokerScreen
         _middle.GetComponent<Image>().enabled = state.Board.Length > 0;
         _pot.rectTransform.anchoredPosition = new Vector2(0, state.Board.Length > 0 ? -83 : 80);
         // the cards on the screen turn up when the ones on the table do
-        if (state.Hand != _handShown) { _handShown = state.Hand; _boardShown = 0; _cardsAt = Time.time + (state.Board.Length == 0 ? 0.9f : 0); }
+        if (state.Hand != _handShown) { _handShown = state.Hand; _boardShown = 0; _handName.text = _odds.text = ""; _cardsAt = Time.time + (state.Board.Length == 0 ? 0.9f : 0); }
         for (int i = _boardShown; i < state.Board.Length; i++) _boardAt[i] = Time.time + 0.4f + (i - _boardShown) * 0.16f;
         _boardShown = state.Board.Length;
+        _allSeenAt = Mathf.Max(_cardsAt + 0.3f, _boardShown > 0 ? _boardAt[_boardShown - 1] + 0.18f : 0);
+        ShowSide();
         _pot.text = state.Pot > 0 ? $"Pot ${state.Pot:N0}" : "";
         for (int i = 0; i < 5; i++) Put(_board[i], playing && i < state.Board.Length ? state.Board[i] : -1, best);
         _hint.text = me != null || waiting ? "Esc  Leave the table" : "Esc  Back";
@@ -186,10 +276,12 @@ internal sealed class PokerScreen
         if (state.Turn != _turn || state.Phase != Phase.Betting) { _turn = state.Turn; _turnStart = Time.time; if (me != null) SetRaise(state.MinRaiseTo); }
 
         string news = "";
-        if (state.Phase == Phase.Result) news = Result(state, me);
+        if (state.Phase == Phase.Result) news = Result(state, me) + (me is { Stack: 0 } && me.Adding == 0 && Adds > 0 ? ". Add chips now to stay in." : "");
         else if (waiting) news = "You'll sit down when this hand is over";
         else if (me != null && state.Phase == Phase.Waiting) news = state.Broke && state.Seats.Count < 2 ? "You've cleaned everyone out. They'll be back tomorrow." : "The next hand is about to start";
         else if (me is { InHand: false }) news = "You're in from the next hand";
+        // the box for buying in goes in the same place
+        if (me == null && !waiting) news = "";
         _news.text = news;
         _newsBox.SetActive(news != "");
 
@@ -202,7 +294,7 @@ internal sealed class PokerScreen
             if (!show) continue;
             plate.Name.text = seat!.Name;
             plate.Stack.text = $"${seat.Stack:N0}";
-            plate.Last.text = Said(state, seat);
+            WhenSeen(plate.Last, Said(state, seat));
             for (int c = 0; c < 2; c++) Put(plate.Cards[c], playing && seat.Shown && seat.Cards.Length == 2 ? seat.Cards[c] : -1, best);
             plate.Name.color = plate.Stack.color = Color.white;
             plate.Stack.color = Money;
@@ -219,7 +311,7 @@ internal sealed class PokerScreen
             Put(_cards[i], cards ? me.Cards[i] : -1, me.Shown ? best : null);
             if (me.Folded) _cards[i].color = new Color(1, 1, 1, 0.35f);
         }
-        _handName.text = !cards ? "" : me.Folded ? "Folded" : Best(me.Cards, state.Board);
+        WhenSeen(_handName, !cards ? "" : me.Folded ? "Folded" : Best(me.Cards, state.Board));
         _stack.text = $"${me.Stack:N0}";
         bool turn = state.Phase == Phase.Betting && state.ToAct == me.Seat;
         _actions.SetActive(turn);
@@ -229,6 +321,13 @@ internal sealed class PokerScreen
         _raise.gameObject.SetActive(state.CanRaise);
         _raiseSlider.gameObject.SetActive(state.CanRaise);
         foreach (var b in _presets) b.SetActive(state.CanRaise);
+    }
+
+    /// <summary>Changes a text once the new cards are face up, so it doesn't give them away.</summary>
+    private void WhenSeen(TextMeshProUGUI text, string value)
+    {
+        if (Time.time >= _allSeenAt) { _later.Remove(text); text.text = value; }
+        else _later[text] = value;
     }
 
     /// <summary>Shows a card, or nothing for -1. Cards that didn't help win go dark.</summary>
@@ -271,6 +370,7 @@ internal sealed class PokerScreen
         _buyInText.color = enough ? Money : new Color(0.953f, 0.211f, 0.211f);
         if (note != null) _joinNote.text = note;
         else if (!enough) _joinNote.text = $"You need at least ${Stakes.MinBuyIn:N0} in cash for these stakes.";
+        else if (!others && Record is { Hands: > 0 } so) _joinNote.text = $"So far: {so.Hands:N0} hands, {so.Won:N0} won, ${Math.Abs(so.Net):N0} {(so.Net < 0 ? "down" : "up")}. Biggest pot ${so.BestPot:N0}.";
         else _joinNote.text = others ? $"{_state.Seats.First(s => !s.Bot).Name} picked these stakes." : "Your cash changes at the end of every hand, by what you won or lost.";
         _sit.interactable = enough;
     }
@@ -281,8 +381,27 @@ internal sealed class PokerScreen
         if (!IsOpen || _state == null) return;
         float left = Mathf.Clamp01(1 - (Time.time - _turnStart) / Table.TurnSeconds);
         _time.rectTransform.sizeDelta = new Vector2(690 * left, 6);
+        if (_later.Count > 0 && Time.time >= _allSeenAt)
+        {
+            foreach (var (text, value) in _later) text.text = value;
+            _later.Clear();
+        }
         for (int i = 0; i < 2; i++) _cards[i].transform.localScale = Pop(_cardsAt + i * 0.12f);
         for (int i = 0; i < 5; i++) _board[i].transform.localScale = Pop(_boardAt[i]);
+        for (int i = 0; i < _bubbles.Length; i++)
+        {
+            var bubble = _bubbles[i];
+            bool show = Time.time < bubble.Until;
+            if (bubble.Box.gameObject.activeSelf != show) bubble.Box.gameObject.SetActive(show);
+            if (!show) continue;
+            bool mine = _mine?.Seat == i;
+            var at = camera.WorldToScreenPoint(TableScene.WordsPlace(i)) / _canvas.localScale.x;
+            float half = bubble.Box.sizeDelta.x / 2 + 12;
+            // whoever sits behind the big cards talks from under their name
+            if (Mathf.Abs(at.x - _canvas.sizeDelta.x / 2) < 330 + half) at.y = Mathf.Min(at.y, _plates[i].Box.anchoredPosition.y - 84);
+            // mine goes over my cards, nobody sees their own head
+            bubble.Box.anchoredPosition = mine ? new Vector2(_canvas.sizeDelta.x / 2, 306) : new Vector2(Mathf.Clamp(at.x, half, _canvas.sizeDelta.x - half), Mathf.Clamp(at.y, 460, _canvas.sizeDelta.y - 60));
+        }
         for (int i = 0; i < _plates.Length; i++)
         {
             var plate = _plates[i];

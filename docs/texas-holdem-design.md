@@ -5,7 +5,7 @@
 **Who for:** mostly two people in co-op. It has to work alone too, so regulars fill the empty seats.
 
 ## Not goals
-- Tournaments, spectating, chat, poker in other places.
+- Tournaments, spectating, typed chat (there are four quick lines), poker in other places.
 - Protection against a friend with a modified game. The host's game deals, and cards other players hold are sent but never shown.
 
 ## Approaches considered

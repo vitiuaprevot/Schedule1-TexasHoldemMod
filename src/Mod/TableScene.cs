@@ -133,6 +133,8 @@ internal sealed class TableScene
     }
 
     private static Vector3 Head(int seat) => Place + On(Angle(seat), 0.4f, 1.22f);
+    /// <summary>Where someone's words go: over their head.</summary>
+    public static Vector3 WordsPlace(int seat) => Place + On(Angle(seat), 0.4f, 1.62f);
     private static Vector3 HoleCards(int seat) => Place + On(Angle(seat), -0.13f, Top);
 
     // ---- furniture and people ----
@@ -412,6 +414,7 @@ internal sealed class TableScene
                 Chips(key, seat.Bet, BetPlace(seat.Seat), side);
                 if (isNew) Slide(_shown[$"{key}={seat.Bet}"].transform, had > 0 ? BetPlace(seat.Seat) + Vector3.up * 0.03f : StackPlace(seat.Seat), BetPlace(seat.Seat), 0.12f, had > 0 ? 0.15f : 0.32f, had > 0 ? 0 : 0.06f);
             }
+            if (state.Drinks > 0) Keep($"glass {seat.Seat}", () => Glass(On(angle, 0.0f, Top) - side * 0.3f));
             if (state.Button == seat.Seat && state.Hand > 0) Keep($"button {seat.Seat}", () => DealerButton(On(angle, -0.23f, Top) - side * 0.17f, viewer));
         }
         if (dealt > 0) Play("deal");
@@ -478,6 +481,33 @@ internal sealed class TableScene
         else UnityEngine.Object.Destroy(piece.gameObject);
     }
 
+    /// <summary>What each regular does when they've got nothing. The same thing every time, so you can learn it.</summary>
+    private void Habit(Body body, int look, int seat)
+    {
+        const float Long = 3.2f;
+        switch (look % 8)
+        {
+            case 0: body.Look(Head(seat) + Vector3.up * 1.5f - On(Angle(seat), 0, 0) * 0.5f, Long); break; // the ceiling
+            case 1: body.Do("Eat", 0.9f); break; // bites their nails
+            case 2: body.Do("Nod", 0.9f); break;
+            case 3: body.Look(Room.BarPlace, Long); break;
+            case 4: body.Look(HoleCards(seat), Long); break;
+            case 5: body.Look(Room.DoorPlace, Long); break;
+            case 6: body.Do("DisagreeWave", 0.9f); break;
+            default: body.Look(StackPlace(seat) + Place, Long); break;
+        }
+    }
+
+    private GameObject Glass(Vector3 at)
+    {
+        var glass = new GameObject("Glass");
+        glass.transform.SetParent(_pieces, false);
+        glass.transform.localPosition = at;
+        Shapes.Round(glass.transform, "Whiskey", Shapes.Paint(new Color(0.55f, 0.27f, 0.05f), 0.9f), (0, 0.001f), (0.03f, 0.001f), (0.032f, 0.045f), (0, 0.045f));
+        Shapes.Round(glass.transform, "Rim", Shapes.Paint(new Color(0.75f, 0.8f, 0.82f), 0.9f), (0.033f, 0.045f), (0.034f, 0.078f), (0.031f, 0.078f), (0.031f, 0.046f));
+        return glass;
+    }
+
     private static void Gesture(GameObject? person, string what)
     {
         if (person != null && person.activeSelf) person.GetComponent<GameAvatar>().Animation.SetTrigger(what);
@@ -487,6 +517,7 @@ internal sealed class TableScene
     private void React(TableState before, TableState state)
     {
         bool result = state.Phase == Phase.Result && before.Phase == Phase.Betting;
+        if (state.Drinks > before.Drinks) Gesture(_dealer, "ThumbsUp");
         if (state.Phase != Phase.Idle && state.Seats.Any(s => s.Bet > (before.Hand == state.Hand ? before.Seats.FirstOrDefault(x => x.Id == s.Id)?.Bet ?? 0 : 0)) || result) Play("chips");
         foreach (var seat in state.Seats)
         {
@@ -499,6 +530,13 @@ internal sealed class TableScene
                 if (gesture != null) chair.Body.Do(gesture);
                 foreach (var other in _chairs) if (other != chair) other.Body?.Look(Head(seat.Seat), 0.7f + Random.value);
             }
+            if (seat.Tell && seat.Last != was) Habit(chair.Body, seat.Look, seat.Seat);
+            if (seat.SaidNo > (before.Seats.FirstOrDefault(s => s.Id == seat.Id)?.SaidNo ?? 0))
+            {
+                if (!seat.Bot) chair.Body.Do(Array.IndexOf(Talk.Quick, seat.Says) switch { 0 or 3 => "ThumbsUp", 1 => "DisagreeWave", _ => "ConversationGesture1" });
+                foreach (var other in _chairs) if (other != chair) other.Body?.Look(Head(seat.Seat), 1 + Random.value);
+            }
+            if (state.Drinks > before.Drinks) chair.Body.Drink(3 + Random.value * 2);
             if (!result) continue;
             var won = state.Winners.FirstOrDefault(w => w.Seat == seat.Seat);
             if (won != null) chair.Body.Do(state.Pot >= Table.Tiers[state.Tier].Big * 40 ? "ConversationGesture1" : "ThumbsUp", 1.1f);

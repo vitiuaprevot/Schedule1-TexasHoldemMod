@@ -10,13 +10,15 @@ public sealed record Stakes(int Small, int Big, int MinBuyIn, int MaxBuyIn);
 public sealed class Table
 {
     public static readonly Stakes[] Tiers = { new(5, 10, 200, 1000), new(25, 50, 1000, 5000), new(50, 100, 2000, 10000) };
-    public const int Chairs = 5, Players = 4, TurnSeconds = 30;
+    public const int Chairs = 5, Players = 4, TurnSeconds = 30, RoundCosts = 3, RoundLasts = 8;
     private const double RegularsPerDay = 6, BuyInsPerDay = 2;
 
     private sealed class Person
     {
-        public string Id = "", Name = "", Last = "";
-        public int Seat, Stack, Look, Missed;
+        public string Id = "", Name = "", Last = "", Says = "";
+        public int Seat, Stack, Look, Missed, Adding, SaidNo;
+        public bool Tell;
+        public double SaidAt = -10;
         public Style? Style;
         public bool Leaving;
         public bool Bot => Style != null;
@@ -30,7 +32,7 @@ public sealed class Table
     private readonly double[] _left = new double[Regulars.All.Length];
     private int[] _today = Array.Empty<int>();
     private Hand? _hand;
-    private int _day = int.MinValue, _tier, _handNo, _turn, _button = -1, _paid;
+    private int _day = int.MinValue, _tier, _handNo, _turn, _button = -1, _paid, _said, _drinks;
     private double _now, _next;
     private bool _open, _settled;
 
@@ -59,6 +61,9 @@ public sealed class Table
                 case "sit": Sit(playerId, c); break;
                 case "leave": Leave(playerId); break;
                 case "move": Act(playerId, c); break;
+                case "say": Chat(playerId, c.To); break;
+                case "round": BuyRound(playerId); break;
+                case "add": AddChips(playerId, c.BuyIn); break;
             }
         }
     }
@@ -86,7 +91,13 @@ public sealed class Table
         _waiting.RemoveAll(w => w.Id == id);
         if (_people.FirstOrDefault(p => p.Id == id) is not { } person) return;
         Version++;
-        if (!Playing || _hand!.Seats.All(s => s.Seat != person.Seat)) { _people.Remove(person); return; }
+        if (!Playing || _hand!.Seats.All(s => s.Seat != person.Seat)) 
+        {
+            bool waited = OutOfChips;
+            _people.Remove(person);
+            if (waited) GoOn();
+            return;
+        }
         person.Leaving = true;
         person.Last = "Left";
         bool turn = _hand.ToAct == person.Seat;
@@ -108,6 +119,72 @@ public sealed class Table
         if (Do(person, c.Move, c.To)) person.Missed = 0;
     }
 
+    private Person? Sitting(string id) => _people.FirstOrDefault(p => p.Id == id && !p.Leaving);
+
+    private void Chat(string id, int line)
+    {
+        if (Sitting(id) is { } person && line >= 0 && line < Talk.Quick.Length && _now >= person.SaidAt + 1) Say(person, Talk.Quick[line]);
+    }
+
+    /// <summary>Everyone gets a drink. The regulars play looser for a while.</summary>
+    private void BuyRound(string id)
+    {
+        if (Sitting(id) is not { } person || _drinks > 0) return;
+        _drinks = RoundLasts;
+        Owe(id, -Stake.Big * RoundCosts);
+        Say(person, "This round's on me.");
+        foreach (var bot in _people.Where(p => p.Bot)) Say(bot, Talk.Pick(Moment.Drinks, Used, _random));
+    }
+
+    private void AddChips(string id, int amount)
+    {
+        if (Sitting(id) is not { } person || amount <= 0) return;
+        bool waited = OutOfChips;
+        person.Adding = Math.Min(person.Adding + amount, Stake.MaxBuyIn);
+        if (_hand == null) TakeAdded();
+        if (waited) GoOn();
+        Version++;
+    }
+
+    /// <summary>No need to wait any longer for someone who's out of chips.</summary>
+    private void GoOn()
+    {
+        if (_hand is { Over: true } && !OutOfChips) _next = Math.Min(_next, _now + 2);
+    }
+
+    private void TakeAdded()
+    {
+        foreach (var p in _people.Where(p => p.Adding > 0))
+        {
+            p.Stack = Math.Max(p.Stack, Math.Min(p.Stack + p.Adding, Stake.MaxBuyIn));
+            p.Adding = 0;
+        }
+    }
+
+    /// <summary>The last thing everyone said.</summary>
+    private List<string> Used => _people.Select(p => p.Says).ToList();
+
+    private void Say(Person person, string? line)
+    {
+        if (line == null) return;
+        person.Says = line;
+        person.SaidNo = ++_said;
+        person.SaidAt = _now;
+        Version++;
+    }
+
+    private void Say(Person person, Moment? moment)
+    {
+        // one at a time, or it's a lot of noise
+        if (moment is { } now && person.Bot && _people.All(p => _now >= p.SaidAt + 3)) Say(person, Talk.Pick(now, Used, _random));
+    }
+
+    private void Owe(string id, int amount)
+    {
+        _payments.Add(new Payment(++_paid, id, amount));
+        while (_payments.Count > 12) _payments.RemoveAt(0);
+    }
+
     // ---- time ----
 
     public void Tick(double now, bool open, int day)
@@ -124,8 +201,13 @@ public sealed class Table
             var person = _people.First(p => p.Seat == _hand.ToAct);
             if (person.Bot)
             {
-                var d = Bot.Decide(BotView.From(_hand, person.Seat, Stake.Big), person.Style!, _random);
-                if (!Do(person, d.Move, d.RaiseTo)) Do(person, _hand.ToCall(person.Seat) == 0 ? Move.Check : Move.Fold, 0);
+                var d = Bot.Decide(BotView.From(_hand, person.Seat, Stake.Big), _drinks > 0 ? person.Style!.Tipsy() : person.Style!, _random);
+                bool raised = d.Move == Move.Raise;
+                // most bluffs show, more after a drink, and now and then someone fidgets over a real hand
+                person.Tell = raised && _random.NextDouble() < (!d.Bluff ? 0.08 : _drinks > 0 ? 0.85 : 0.65);
+                if (Do(person, d.Move, d.RaiseTo))
+                    Say(person, person.Last == "All in" ? Moment.AllIn : raised ? d.Bluff ? Moment.Bluff : Moment.Raise : d.Move == Move.Fold ? Moment.Fold : null);
+                else Do(person, _hand.ToCall(person.Seat) == 0 ? Move.Check : Move.Fold, 0);
                 return;
             }
             bool away = ++person.Missed >= 2;
@@ -157,7 +239,8 @@ public sealed class Table
     private void ClearHand()
     {
         _hand = null;
-        foreach (var p in _people) p.Last = "";
+        foreach (var p in _people) { p.Last = ""; p.Tell = false; }
+        TakeAdded();
         _people.RemoveAll(p => p.Leaving || p.Stack <= 0 && !p.Bot);
         foreach (var bot in _people.Where(p => p.Bot && p.Stack < Stake.Big).ToList())
             if (!BuyIn(bot)) _people.Remove(bot);
@@ -199,6 +282,7 @@ public sealed class Table
             var bot = new Person { Id = "regular" + _today[who], Name = Regulars.All[_today[who]].Name, Style = Regulars.All[_today[who]].Style, Look = _today[who], Seat = free[^1] };
             if (!BuyIn(bot)) break;
             _people.Add(bot);
+            if (AnyHumans) Say(bot, Moment.Arrive);
             came = true;
         }
         if (came) Version++;
@@ -235,7 +319,8 @@ public sealed class Table
         _hand = new Hand(players.Select(p => (p.Seat, p.Stack)).ToList(), _button, Stake.Small, Stake.Big, Cards.Shuffle(_random));
         _handNo++;
         _settled = false;
-        foreach (var p in _people) p.Last = "";
+        foreach (var p in _people) { p.Last = ""; p.Tell = false; }
+        if (_drinks > 0) _drinks--;
         players.First(p => p.Seat == _hand.SmallBlind).Last = "Small blind";
         players.First(p => p.Seat == _hand.BigBlind).Last = "Big blind";
         NextStep(1.5);
@@ -265,6 +350,9 @@ public sealed class Table
         NextStep(0.6);
     }
 
+    /// <summary>Someone has no chips left and hasn't bought more.</summary>
+    private bool OutOfChips => _people.Any(p => !p.Bot && !p.Leaving && p.Stack == 0 && p.Adding == 0);
+
     /// <summary>After anything happens: works out what comes next and when.</summary>
     private void NextStep(double extra = 0)
     {
@@ -273,7 +361,7 @@ public sealed class Table
         if (_hand!.Over)
         {
             if (!_settled) Settle();
-            _next = _now + (_hand.Shown.Count > 0 ? 6 : 2.5);
+            _next = _now + (OutOfChips ? 12 : _hand.Shown.Count > 0 ? 6 : 2.5);
         }
         else if (_hand.ToAct < 0) _next = _now + (RunOut ? 1.8 : 1);
         else if (_people.First(p => p.Seat == _hand.ToAct).Bot) _next = _now + extra + 0.5 + _random.NextDouble() * 0.9;
@@ -291,9 +379,13 @@ public sealed class Table
             var person = _people.First(p => p.Seat == s.Seat);
             int net = _hand.Net(s.Seat);
             person.Stack = s.Stack;
-            if (!person.Bot && net != 0) _payments.Add(new Payment(++_paid, person.Id, net));
+            if (!person.Bot && net != 0) Owe(person.Id, net);
         }
-        while (_payments.Count > 12) _payments.RemoveAt(0);
+        bool big = _hand.Pot >= Stake.Big * 40;
+        var winner = _people.First(p => p.Seat == _hand.Winners[0].Seat);
+        var loser = _people.Where(p => p.Bot && p != winner && _hand.Shown.Contains(p.Seat)).OrderBy(p => _hand.Net(p.Seat)).FirstOrDefault();
+        if (winner.Bot) Say(winner, big ? Moment.WinBig : Moment.Win);
+        else if (loser != null) Say(loser, Moment.Lose);
     }
 
     // ---- what players see ----
@@ -305,7 +397,7 @@ public sealed class Table
             Table = Id, Tier = _tier, Hand = _handNo, Turn = _turn, Button = _button,
             Phase = _hand == null ? AnyHumans ? Phase.Waiting : Phase.Idle : _hand.Over ? Phase.Result : Phase.Betting,
             Broke = _open && _hand == null && RegularsLeft >= 0 && !_people.Any(p => p.Bot) && _today.All(i => _left[i] < 1),
-            Payments = _payments.ToList(),
+            Payments = _payments.ToList(), Drinks = _drinks,
         };
         if (_hand != null)
         {
@@ -329,7 +421,7 @@ public sealed class Table
             bool shown = h is { Folded: false } && (_hand!.Shown.Contains(p.Seat) || RunOut);
             state.Seats.Add(new SeatState
             {
-                Seat = p.Seat, Id = p.Id, Name = p.Name, Bot = p.Bot, Look = p.Look, Last = p.Last,
+                Seat = p.Seat, Id = p.Id, Name = p.Name, Bot = p.Bot, Look = p.Look, Last = p.Last, Tell = p.Tell, Says = p.Says, SaidNo = p.SaidNo, Adding = p.Adding,
                 Stack = h?.Stack ?? p.Stack, Bet = h?.Bet ?? 0, Total = h?.Total ?? 0, InHand = h != null, Folded = h?.Folded ?? false, Shown = shown,
                 Cards = h != null && (shown || !p.Bot) ? h.Cards : Array.Empty<int>(),
             });

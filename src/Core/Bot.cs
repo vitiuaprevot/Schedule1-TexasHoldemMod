@@ -10,7 +10,11 @@ namespace TexasHoldem.Core;
 /// <param name="Push">How often a good hand gets bet.</param>
 /// <param name="Bluff">How often a bad one does.</param>
 /// <param name="Stick">Extra willingness to call.</param>
-public sealed record Style(double Enter, double RaiseAt, double AllInAt, double Push, double Bluff, double Stick);
+public sealed record Style(double Enter, double RaiseAt, double AllInAt, double Push, double Bluff, double Stick)
+{
+    /// <summary>The same person after a round of drinks.</summary>
+    public Style Tipsy() => this with { Enter = Enter - 2, Bluff = Bluff + 0.12, Stick = Stick + 0.08 };
+}
 
 public sealed record Regular(string Name, Style Style, bool Male = false);
 
@@ -36,7 +40,7 @@ public sealed record BotView(int[] Cards, int[] Board, int Pot, int ToCall, int 
         h.MinRaiseTo, h.MaxRaiseTo(seat), h.CanRaise(seat), bigBlind, h.Seats.Count(s => s.Seat != seat && !s.Folded));
 }
 
-public readonly record struct Decision(Move Move, int RaiseTo);
+public readonly record struct Decision(Move Move, int RaiseTo, bool Bluff = false);
 
 public static class Bot
 {
@@ -49,7 +53,7 @@ public static class Bot
         bool strong = hand >= style.RaiseAt + raises * 2 || hand >= 15;
         bool bluff = v.ToCall <= v.BigBlind * 3 && hand >= style.Enter - 2 && random.NextDouble() < style.Bluff / 2;
         if (v.CanRaise && (strong && random.NextDouble() < style.Push + 0.15 || bluff))
-            return Raise(v, v.CurrentBet * (2.4 + random.NextDouble()) + (v.Pot - v.CurrentBet) * 0.3);
+            return Raise(v, v.CurrentBet * (2.4 + random.NextDouble()) + (v.Pot - v.CurrentBet) * 0.3) with { Bluff = !strong };
         if (v.ToCall == 0) return new(Move.Check, 0);
         double price = Math.Max(0, Math.Log2((double)v.ToCall / v.BigBlind));
         double need = Math.Min(style.AllInAt, style.Enter + price * 1.7);
@@ -64,14 +68,14 @@ public static class Bot
         if (v.ToCall == 0)
         {
             bool bet = chance > good ? random.NextDouble() < style.Push + (chance > 0.8 ? 0.2 : 0) : v.Others <= 2 && random.NextDouble() < style.Bluff;
-            return v.CanRaise && bet ? Raise(v, v.Pot * (0.4 + random.NextDouble() * 0.4)) : new(Move.Check, 0);
+            return v.CanRaise && bet ? Raise(v, v.Pot * (0.4 + random.NextDouble() * 0.4)) with { Bluff = chance <= good } : new(Move.Check, 0);
         }
 
         // someone who bets usually has something
         double real = chance - 0.15 * Math.Min(1, (double)v.ToCall / Math.Max(1, v.Pot - v.ToCall));
         double price = (double)v.ToCall / (v.Pot + v.ToCall);
         double raise = chance > 0.88 ? style.Push : real > good + 0.12 ? style.Push * 0.5 : v.Others == 1 ? style.Bluff * 0.15 : 0;
-        if (v.CanRaise && random.NextDouble() < raise) return Raise(v, v.CurrentBet + (v.Pot + v.ToCall) * (0.5 + random.NextDouble() * 0.4));
+        if (v.CanRaise && random.NextDouble() < raise) return Raise(v, v.CurrentBet + (v.Pot + v.ToCall) * (0.5 + random.NextDouble() * 0.4)) with { Bluff = chance <= 0.88 && real <= good + 0.12 };
         return chance > 0.88 || real + style.Stick >= price + 0.02 ? new(Move.Call, 0) : new(Move.Fold, 0);
     }
 
@@ -94,17 +98,19 @@ public static class Bot
         return gap <= 1 && a < 10 ? points + 1 : points;
     }
 
-    /// <summary>How often these cards win against unknown ones, by dealing the rest a few hundred times.</summary>
-    private static double Chance(int[] mine, int[] board, int others, Random random)
+    /// <summary>How often these cards win against unknown ones, by dealing the rest many times.</summary>
+    /// <param name="shown">Cards of the others that are face up, two for each.</param>
+    public static double Chance(int[] mine, int[] board, int others, Random random, int times = 250, int[]? shown = null)
     {
-        const int Times = 250;
+        shown ??= Array.Empty<int>();
+        int known = shown.Length / 2;
         Span<int> deck = stackalloc int[52];
         Span<int> seven = stackalloc int[7];
         int left = 0;
-        for (int c = 0; c < 52; c++) if (Array.IndexOf(mine, c) < 0 && Array.IndexOf(board, c) < 0) deck[left++] = c;
-        int missing = 5 - board.Length, draw = missing + others * 2;
+        for (int c = 0; c < 52; c++) if (Array.IndexOf(mine, c) < 0 && Array.IndexOf(board, c) < 0 && Array.IndexOf(shown, c) < 0) deck[left++] = c;
+        int missing = 5 - board.Length, draw = missing + (others - known) * 2;
         double won = 0;
-        for (int t = 0; t < Times; t++)
+        for (int t = 0; t < times; t++)
         {
             for (int i = 0; i < draw; i++)
             {
@@ -116,12 +122,13 @@ public static class Bot
             int me = HandRank.Score(seven), same = 1;
             for (int o = 0; o < others && same > 0; o++)
             {
-                seven[0] = deck[missing + o * 2]; seven[1] = deck[missing + o * 2 + 1];
+                if (o < known) (seven[0], seven[1]) = (shown[o * 2], shown[o * 2 + 1]);
+                else (seven[0], seven[1]) = (deck[missing + (o - known) * 2], deck[missing + (o - known) * 2 + 1]);
                 int them = HandRank.Score(seven);
                 if (them > me) same = 0; else if (them == me) same++;
             }
             if (same > 0) won += 1.0 / same;
         }
-        return won / Times;
+        return won / times;
     }
 }

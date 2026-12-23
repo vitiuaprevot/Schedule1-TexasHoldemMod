@@ -2,7 +2,7 @@ using TexasHoldem.Core;
 
 static class TableTests
 {
-    sealed class Game
+    internal sealed class Game
     {
         public readonly Table Table;
         public readonly Dictionary<string, Client> Players = new();

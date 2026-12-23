@@ -22,7 +22,7 @@ namespace TexasHoldem;
 /// <summary>The host's game runs the table. Every game, the host's too, shows it and sends what its player wants to do.</summary>
 public sealed class PokerMod : MelonMod
 {
-    public const string Version = "0.2.0";
+    public const string Version = "0.3.0";
     private const string ScreenName = "TexasHoldem";
 
     private readonly Lobby _lobby = new(Version);
@@ -34,6 +34,7 @@ public sealed class PokerMod : MelonMod
     private GameInput.ExitDelegate? _exit;
     private string _heard = "", _sent = "", _promptText = "", _lastError = "";
     private string? _note;
+    private Record? _record;
     private int _told = -1;
     private float _nextTick, _nextSlow, _stopWaiting;
     private bool _inGame, _open, _waiting, _wasSeated, _leaving;
@@ -56,6 +57,7 @@ public sealed class PokerMod : MelonMod
     {
         if (_me?.Seat != null) { _me.Leave(); _lobby.MyRequests = Wire.Encode(_me.Outbox); }
         if (_table != null) _lobby.Table = "";
+        MelonPreferences.Save();
         if (_exit != null) GameInput.DeregisterExitListener(_exit);
         _exit = null;
         _table = null;
@@ -74,7 +76,12 @@ public sealed class PokerMod : MelonMod
     public override void OnUpdate()
     {
         if (!_inGame || GamePlayer.Local == null) return;
-        if (Settings.TestKeys && Keyboard.current is { } keys && keys.f3Key.wasPressedThisFrame) Safely("go to the table", () => PlayerMovement.Instance.Teleport(new Vector3(13.5f, 4.4f, 92.6f), Quaternion.LookRotation(Vector3.back), true));
+        if (Settings.TestKeys && Keyboard.current is { } keys && keys.f3Key.wasPressedThisFrame) Safely("go to the table", () =>
+        {
+            // at the door already: on to the sign downstairs
+            bool there = Vector3.Distance(PlayerMovement.Instance.transform.position, new Vector3(13.5f, 5, 92.6f)) < 2;
+            PlayerMovement.Instance.Teleport(there ? new Vector3(20, 1.6f, 94) : new Vector3(13.5f, 4.4f, 92.6f), Quaternion.LookRotation(there ? Vector3.left : Vector3.back), true);
+        });
         if (Time.unscaledTime >= _nextSlow)
         {
             _nextSlow = Time.unscaledTime + 1;
@@ -97,7 +104,9 @@ public sealed class PokerMod : MelonMod
     {
         if (_scene is { Alive: true } || EmployeeManager.Instance == null || Il2CppScheduleOne.Casino.CasinoGameController.FindObjectOfType<Il2CppScheduleOne.Casino.CasinoGameController>() == null) return;
         _scene = new TableScene();
-        _screen = new PokerScreen(_scene) { SitDown = Sit, Act = (move, to) => _me?.Act(move, to) };
+        _screen = new PokerScreen(_scene) { SitDown = Sit, Act = (move, to) => _me?.Act(move, to), Say = line => _me?.Say(line), Round = () => _me?.Round(), AddChips = amount => _me?.AddChips(amount) };
+        _record = Record.From(Settings.Record);
+        _screen.Record = _record;
         _prompts = _scene.Targets.Select(t => InteractionPrompt.CreateBuilder(t).WithMessage("Play Texas Hold'em").WithRange(3).OnInteractionStarted(() => Safely("open", Open)).Build()).ToList();
         _promptText = "";
         _exit = (GameInput.ExitDelegate)(Action<ExitAction>)Exit;
@@ -154,6 +163,7 @@ public sealed class PokerMod : MelonMod
     {
         int cash = _me!.Receive(state);
         if (cash != 0) Money.ChangeCashBalance(Math.Max(cash, -Money.GetCashBalance()), true, cash > 0);
+        if (_record!.Add(state, _me.Id)) Settings.Record = _record.ToString();
         var viewer = Seat is { } seat ? TableScene.Place - TableScene.SeatPlace(seat.Seat) : Vector3.back;
         viewer.y = 0;
         _scene!.Show(state, _me.Id, viewer.normalized);
@@ -201,6 +211,7 @@ public sealed class PokerMod : MelonMod
     {
         if (!_open) return;
         _open = _waiting = false;
+        MelonPreferences.Save();
         _screen?.Close();
         var camera = PlayerCamera.Instance;
         camera.RemoveActiveUIElement(ScreenName);

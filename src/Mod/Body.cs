@@ -18,7 +18,7 @@ internal sealed class Body
     private Vector3 _at, _want;
     private float _hold;
     private string? _next;
-    private float _when;
+    private float _when, _drinkUntil;
 
     public Body(GameAvatar avatar, Transform parent, Vector3 at)
     {
@@ -48,8 +48,20 @@ internal sealed class Body
         _when = Time.time + wait;
     }
 
+    /// <summary>Has a few sips.</summary>
+    public void Drink(float seconds)
+    {
+        _avatar.Animation.SetBool("Drinking", true);
+        _drinkUntil = Time.time + seconds;
+    }
+
     public void Update()
     {
+        if (_drinkUntil > 0 && Time.time >= _drinkUntil)
+        {
+            _drinkUntil = 0;
+            _avatar.Animation.SetBool("Drinking", false);
+        }
         if (_next != null && Time.time >= _when)
         {
             _avatar.Animation.SetTrigger(_next);
@@ -68,6 +80,7 @@ internal sealed class Body
     {
         if (_avatar != null)
         {
+            if (_drinkUntil > 0) _avatar.Animation.SetBool("Drinking", false);
             _avatar.LookController.Aim.solver.target = _before;
             _avatar.LookController.enabled = true;
         }
