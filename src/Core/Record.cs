@@ -6,8 +6,8 @@ namespace TexasHoldem.Core;
 /// <summary>How this player has done at the table so far.</summary>
 public sealed class Record
 {
-    private string _last = "", _playing = "";
-    private int _in;
+    private string _last = "", _playing = "", _table = "";
+    private int _paid = -1;
 
     public int Hands { get; private set; }
     public int Won { get; private set; }
@@ -17,20 +17,27 @@ public sealed class Record
     /// <summary>Counts a finished hand once. True when something changed.</summary>
     public bool Add(TableState state, string me)
     {
+        // what walking out of a hand cost is only known when the table asks for it
+        int newest = state.Payments.Select(p => p.N).DefaultIfEmpty(0).Max();
+        if (state.Table != _table) (_table, _paid) = (state.Table, newest);
+        int left = state.Payments.Where(p => p.N > _paid && p.Id == me && p.Left).Sum(p => p.Amount);
+        _paid = Math.Max(_paid, newest);
+        Net += left;
+        bool changed = left != 0;
+
         string hand = $"{state.Table} {state.Hand}";
         var seat = state.Seats.FirstOrDefault(s => s.Id == me);
         if (seat == null && _playing != "")
         {
-            // left the table in the middle of it: what was in the pot is gone
+            // left the table in the middle of it
             _last = _playing;
             _playing = "";
             Hands++;
-            Net -= _in;
             return true;
         }
-        if (seat is not { InHand: true } || hand == _last) return false;
-        if (state.Phase == Phase.Betting) (_playing, _in) = (hand, seat.Total);
-        if (state.Phase != Phase.Result) return false;
+        if (seat is not { InHand: true } || hand == _last) return changed;
+        if (state.Phase == Phase.Betting) _playing = hand;
+        if (state.Phase != Phase.Result) return changed;
         _last = hand;
         _playing = "";
         int won = state.Winners.Where(w => w.Seat == seat.Seat).Sum(w => w.Amount);

@@ -122,7 +122,7 @@ static class ExtrasTests
         check("but not one I wasn't in", !record.Add(state, "A") && record.Hands == 2);
         var gone = new Record();
         state = new TableState { Table = "u", Hand = 1, Phase = Phase.Betting, Seats = { new SeatState { Seat = 0, Id = "A", InHand = true, Total = 30 } } };
-        gone.Add(state, "A"); state.Seats.Clear();
+        gone.Add(state, "A"); state.Seats.Clear(); state.Payments.Add(new Payment(1, "A", -30, true));
         check("walking out of a hand counts as losing it", gone.Add(state, "A") && gone is { Hands: 1, Won: 0, Net: -30 } && !gone.Add(state, "A") && gone.Hands == 1);
         check("a record comes back from its text", Record.From(record.ToString()) is { Hands: 2, Won: 1, Net: 0, BestPot: 100 } && Record.From("what") is { Hands: 0 } && Record.From(null) is { Hands: 0 });
     }

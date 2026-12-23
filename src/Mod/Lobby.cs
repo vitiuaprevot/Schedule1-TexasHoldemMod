@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MelonLoader;
-using SteamNetworkLib;
-using SteamNetworkLib.Sync;
 
 namespace TexasHoldem;
 
@@ -11,63 +9,51 @@ namespace TexasHoldem;
 internal sealed class Lobby : IDisposable
 {
     private readonly string _version;
-    private SteamNetworkClient? _client;
-    private HostSyncVar<string>? _table;
-    private ClientSyncVar<string>? _requests, _versions;
+    private readonly SteamRoom _room = new("TexasHoldem_");
     private bool _announced;
 
     public Lobby(string version) => _version = version;
 
-    public bool Active => _client is { IsInitialized: true, IsInLobby: true };
+    public bool Active => _room.Active;
 
     public void Tick()
     {
-        if (_client == null)
-        {
-            var client = new SteamNetworkClient();
-            if (!client.TryInitialize()) { client.Dispose(); return; }
-            var options = new NetworkSyncOptions { KeyPrefix = "TexasHoldem_" };
-            _table = client.CreateHostSyncVar("Table", "", options);
-            _requests = client.CreateClientSyncVar("Requests", "", options);
-            _versions = client.CreateClientSyncVar("Version", "", options);
-            _client = client;
-        }
         if (!Active) { _announced = false; return; }
-        if (!_announced)
-        {
-            _versions!.Value = _version;
-            _announced = true;
-            MelonLogger.Msg($"In a co-op lobby with {_client.GetRemoteMembers().Count} other player(s). Lobby host: {_client.IsHost}.");
-        }
-        _table!.Refresh();
-        _requests!.Refresh();
-        _versions!.Refresh();
+        if (_announced) return;
+        _announced = true;
+        Clear();
+        _room.Write("Version", _version);
+        MelonLogger.Msg($"In a co-op lobby with {_room.Others.Count} other player(s). {(_room.IsHost ? "This is the host." : "")}");
     }
 
     /// <summary>This player's Steam id, the same one the others see.</summary>
-    public string? MyId => Active ? _client!.LocalPlayerId64.ToString() : null;
+    public string? MyId => Active ? _room.Me.ToString() : null;
 
     /// <summary>The host's packed table.</summary>
-    public string Table { get => Active ? _table!.Value ?? "" : ""; set { if (Active && _table!.Value != value) _table.Value = value; } }
-    public string MyRequests { set { if (Active && _requests!.Value != value) _requests.Value = value; } }
+    public string Table { get => _room.Shared("Table"); set => _room.Share("Table", value); }
+    public string MyRequests { set => _room.Write("Requests", value); }
 
     /// <summary>What the other players asked for, by Steam id.</summary>
-    public IEnumerable<(string Id, string Text)> Requests => Active
-        ? _client!.GetRemoteMembers().Select(m => (m.SteamId.m_SteamID.ToString(), _requests!.GetValue(m.SteamId) ?? "")).ToList()
-        : Enumerable.Empty<(string, string)>();
+    public IEnumerable<(string Id, string Text)> Requests => _room.Others.Select(id => (id.ToString(), _room.From(id, "Requests"))).ToList();
 
     /// <summary>For a player who isn't the host: null when the host has this version too, otherwise what's wrong.</summary>
     public string? HostProblem()
     {
-        if (!Active || !_client!.TryGetHostMember(out var host) || host == null) return null;
-        var theirs = _versions!.GetValue(host.SteamId);
-        return theirs == _version ? null : string.IsNullOrEmpty(theirs) ? "The host doesn't have the poker mod" : $"The host has poker {theirs}, you have {_version}";
+        if (!Active) return null;
+        var theirs = _room.From(_room.Host, "Version");
+        return theirs == _version ? null : theirs == "" ? "The host doesn't have the poker mod" : $"The host has poker {theirs}, you have {_version}";
+    }
+
+    /// <summary>The lobby stays when a game ends, so what was said in the last one has to go.</summary>
+    private void Clear()
+    {
+        Table = "";
+        MyRequests = "";
     }
 
     public void Dispose()
     {
-        _client?.Dispose();
-        _client = null;
+        if (_announced) Clear();
         _announced = false;
     }
 }

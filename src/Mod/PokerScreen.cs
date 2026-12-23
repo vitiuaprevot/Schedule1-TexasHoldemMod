@@ -203,6 +203,9 @@ internal sealed class PokerScreen
 
     private SeatState? _mine;
 
+    /// <summary>Waiting to hear back about chips, a round or leaving.</summary>
+    public bool Busy { get; set; }
+
     /// <summary>How many chips one click adds: another smallest buy-in, as far as the limit and your cash allow.</summary>
     private int Adds => _mine is not { } me || _state is not { } s ? 0
         : Math.Max(0, Math.Min(Table.Tiers[s.Tier].MinBuyIn, Math.Min(Table.Tiers[s.Tier].MaxBuyIn, Cash - Spent(s, me)) - me.Stack - me.Adding));
@@ -215,10 +218,10 @@ internal sealed class PokerScreen
         _side.SetActive(_mine != null);
         if (_mine is not { } me || _state is not { } s) return;
         int price = Table.Tiers[s.Tier].Big * Table.RoundCosts;
-        bool canBuy = s.Drinks == 0 && Cash - Spent(s, me) - me.Stack - me.Adding >= price;
-        _round.interactable = canBuy;
-        _roundText.text = s.Drinks > 0 ? $"Everyone's had a drink ({s.Drinks} hands)" : canBuy ? $"Buy a round of drinks  ${price}" : $"A round costs ${price} on top of your chips";
-        _add.interactable = Adds > 0;
+        bool company = s.Seats.Any(x => x.Bot), canBuy = company && s.Drinks == 0 && Cash - Spent(s, me) - me.Stack - me.Adding >= price;
+        _round.interactable = canBuy && !Busy;
+        _roundText.text = !company ? "No regulars here to buy a drink" : s.Drinks > 0 ? $"Everyone's had a drink ({s.Drinks} hands)" : canBuy ? $"Buy a round of drinks  ${price}" : $"A round costs ${price} on top of your chips";
+        _add.interactable = Adds > 0 && !Busy;
         _addText.text = me.Adding > 0 ? $"${me.Adding:N0} more after this hand" : Adds > 0 ? $"Add chips  ${Adds:N0}" : me.Stack >= Table.Tiers[s.Tier].MaxBuyIn ? "You have all the chips you can buy" : "No cash left for more chips";
         _oddsText.text = Settings.Odds ? "Hide my chances" : "Show my chances";
         ShowOdds(s, me);

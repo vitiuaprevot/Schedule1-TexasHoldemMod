@@ -37,7 +37,8 @@ public sealed class SeatState
 }
 
 /// <summary>Cash for a player to take or hand over: what a hand won or lost, or a round of drinks.</summary>
-public sealed record Payment(int N, string Id, int Amount);
+/// <param name="Left">For a hand they walked out of.</param>
+public sealed record Payment(int N, string Id, int Amount, bool Left = false);
 
 /// <summary>Everything the players may know about the table.</summary>
 public sealed class TableState
@@ -62,6 +63,8 @@ public sealed class TableState
     public List<SeatState> Seats { get; set; } = new();
     public List<Win> Winners { get; set; } = new();
     public List<Payment> Payments { get; set; } = new();
+    /// <summary>The last thing the table heard from each player.</summary>
+    public Dictionary<string, int> Heard { get; set; } = new();
 }
 
 public sealed class Command
@@ -115,7 +118,7 @@ public static class Wire
 /// <summary>One player's side of the table: what they last heard, what they asked for, and which payments they already took.</summary>
 public sealed class Client
 {
-    private int _sent, _paid;
+    private int _sent, _paid, _asked, _tier = -1;
 
     /// <param name="start">Must be higher than any number this player used before, so the table listens after they come back.</param>
     public Client(string id, int start = 0) { Id = id; _sent = start; }
@@ -127,32 +130,62 @@ public sealed class Client
     public SeatState? Seat => State?.Seats.FirstOrDefault(s => s.Id == Id);
     public bool MyTurn => State is { Phase: Phase.Betting } s && Seat is { InHand: true } me && s.ToAct == me.Seat;
 
+    /// <summary>Asked for something that has to do with money, and the table hasn't answered. Until then the numbers on the screen are old.</summary>
+    public bool Busy => State != null && _asked > State.Heard.GetValueOrDefault(Id);
+    /// <summary>Someone else sat down at other stakes first, so this player has to choose again.</summary>
+    public bool TurnedAway => _tier >= 0 && Seat == null && State is { } s && s.Tier != _tier && s.Seats.Any(x => !x.Bot);
+
     /// <summary>Takes in the latest table and returns how much cash to add or remove now.</summary>
     public int Receive(TableState state)
     {
         if (State?.Table != state.Table)
         {
-            // a new table: anything already on it isn't ours
             _paid = state.Payments.Select(p => p.N).DefaultIfEmpty(0).Max();
             Outbox.Clear();
+            _asked = 0;
+            _tier = -1;
+            State = state;
+            // anything already on it went to an earlier me, unless the table says otherwise
+            Send(new Command { Kind = "here" });
         }
         State = state;
-        int cash = 0;
+        if (Seat != null) _tier = -1;
+        int cash = 0, got = 0;
         foreach (var p in state.Payments.Where(p => p.N > _paid).OrderBy(p => p.N))
         {
             _paid = p.N;
-            if (p.Id == Id) cash += p.Amount;
+            if (p.Id != Id) continue;
+            cash += p.Amount;
+            got = p.N;
         }
+        if (got > 0) Send(new Command { Kind = "paid", To = got });
         return cash;
     }
 
-    public void Sit(string name, int tier, int buyIn) => Send(new Command { Kind = "sit", Name = name, Tier = tier, BuyIn = buyIn });
-    public void Leave() => Send(new Command { Kind = "leave" });
+    public void Sit(string name, int tier, int buyIn)
+    {
+        if (Busy) return;
+        _tier = tier;
+        Send(new Command { Kind = "sit", Name = name, Tier = tier, BuyIn = buyIn });
+    }
+
+    public void Leave()
+    {
+        _tier = -1;
+        Ask(new Command { Kind = "leave" });
+    }
+
     /// <param name="line">Which of <see cref="Talk.Quick"/>.</param>
     public void Say(int line) => Send(new Command { Kind = "say", To = line });
-    public void Round() => Send(new Command { Kind = "round" });
-    public void AddChips(int amount) => Send(new Command { Kind = "add", BuyIn = amount });
+    public void Round() { if (!Busy) Ask(new Command { Kind = "round" }); }
+    public void AddChips(int amount) { if (!Busy) Ask(new Command { Kind = "add", BuyIn = amount }); }
     public void Act(Move move, int to = 0) => Send(new Command { Kind = "move", Move = move, To = to, Hand = State?.Hand ?? 0, Turn = State?.Turn ?? 0 });
+
+    private void Ask(Command c)
+    {
+        Send(c);
+        if (State != null) _asked = c.N;
+    }
 
     private void Send(Command c)
     {
@@ -160,6 +193,6 @@ public sealed class Client
         c.N = ++_sent;
         c.Table = State.Table;
         Outbox.Add(c);
-        if (Outbox.Count > 4) Outbox.RemoveAt(0);
+        if (Outbox.Count > 12) Outbox.RemoveAt(0);
     }
 }

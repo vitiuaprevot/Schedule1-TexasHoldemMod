@@ -22,7 +22,7 @@ namespace TexasHoldem;
 /// <summary>The host's game runs the table. Every game, the host's too, shows it and sends what its player wants to do.</summary>
 public sealed class PokerMod : MelonMod
 {
-    public const string Version = "0.3.0";
+    public const string Version = "0.3.1";
     private const string ScreenName = "TexasHoldem";
 
     private readonly Lobby _lobby = new(Version);
@@ -36,6 +36,7 @@ public sealed class PokerMod : MelonMod
     private string? _note;
     private Record? _record;
     private int _told = -1;
+    private HashSet<string> _here = new();
     private float _nextTick, _nextSlow, _stopWaiting;
     private bool _inGame, _open, _waiting, _wasSeated, _leaving;
 
@@ -66,6 +67,7 @@ public sealed class PokerMod : MelonMod
         _screen = null;
         _prompts.Clear();
         _heard = _sent = _promptText = "";
+        _here = new();
         _note = null;
         _told = -1;
         _open = _waiting = _wasSeated = _leaving = false;
@@ -148,7 +150,8 @@ public sealed class PokerMod : MelonMod
                 here.Add(id);
                 if (Wire.Decode<List<Command>>(text) is { } asks) _table.Handle(id, asks);
             }
-            foreach (var gone in _table.State().Seats.Where(s => !s.Bot && s.Id != _me.Id && !here.Contains(s.Id)).ToList()) _table.Gone(gone.Id);
+            foreach (var gone in _here.Where(id => !here.Contains(id))) _table.Gone(gone);
+            _here = here;
         }
         int day = TimeManager.ElapsedDays - (TimeManager.CurrentTime < 500 ? 1 : 0);
         _table.Tick(Time.timeAsDouble, CasinoOpen, day);
@@ -226,13 +229,15 @@ public sealed class PokerMod : MelonMod
     {
         if (_me?.State == null) return;
         if (_waiting && Time.unscaledTime > _stopWaiting) { _waiting = false; _me.Leave(); _note = "The table didn't answer. Try again."; }
+        if (_waiting && _me.TurnedAway) { _waiting = false; _me.Leave(); _note = $"Someone just picked ${Table.Tiers[_me.State.Tier].Small} / ${Table.Tiers[_me.State.Tier].Big}. Choose how many chips to buy."; }
         if (!CasinoOpen && Seat == null) { Close(); return; }
-        _screen!.Show(_me.State, Seat, _waiting && Seat == null, _note);
+        _screen!.Busy = _me.Busy;
+        _screen.Show(_me.State, Seat, _waiting && Seat == null, _note);
     }
 
     private void Sit(int tier, int buyIn)
     {
-        if (_me?.State == null || Seat != null || _waiting || Money.GetCashBalance() < buyIn) return;
+        if (_me?.State == null || Seat != null || _waiting || _me.Busy || Money.GetCashBalance() < buyIn) return;
         _me.Sit(GamePlayer.Local.PlayerName, tier, buyIn);
         _waiting = true;
         _note = null;

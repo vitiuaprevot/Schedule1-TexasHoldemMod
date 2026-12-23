@@ -3,7 +3,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>TexasHoldem</AssemblyName>
     <RootNamespace>TexasHoldem</RootNamespace>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
@@ -17,6 +17,6 @@
     <Reference Include="$(Net6)\System*.dll;$(Net6)\mscorlib.dll;$(Net6)\netstandard.dll;$(Net6)\Microsoft.CSharp.dll" Exclude="$(Net6)\*Native*.dll" Private="false" />
     <Reference Include="$(Game)\MelonLoader\net6\MelonLoader.dll;$(Game)\MelonLoader\net6\0Harmony.dll;$(Game)\MelonLoader\net6\Il2CppInterop.Runtime.dll;$(Game)\MelonLoader\net6\Il2CppInterop.Common.dll" Private="false" />
     <Reference Include="$(Game)\MelonLoader\Il2CppAssemblies\*.dll" Private="false" />
-    <Reference Include="$(Game)\Mods\S1API.Il2Cpp.MelonLoader.dll;$(Game)\UserLibs\SteamNetworkLib.dll" Private="false" />
+    <Reference Include="$(Game)\Mods\S1API.Il2Cpp.MelonLoader.dll" Private="false" />
   </ItemGroup>
 </Project>

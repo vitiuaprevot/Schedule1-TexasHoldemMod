@@ -48,7 +48,7 @@ static class TableTests
 
         // many hands, two humans
         g = new Game(9); a = g.Add("A", 100000); var b = g.Add("B", 100000);
-        a.Sit("Ann", 0, 1000); g.Step(); b.Sit("Bob", 2, 1000); g.Step(); g.Step();
+        a.Sit("Ann", 0, 1000); g.Step(); b.Sit("Bob", 0, 1000); g.Step(); g.Step();
         check("the second player joins the same stakes", g.Table.State().Tier == 0 && b.Seat != null);
         bool four = true, hidden = true, seatedA = true, seatedB = true; int bought = 2000;
         for (int i = 0; i < 200000 && g.Table.State().Hand < 150; i++)

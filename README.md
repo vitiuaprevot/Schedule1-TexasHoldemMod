@@ -4,7 +4,7 @@ A mod for [Schedule I](https://store.steampowered.com/app/3164500/Schedule_I/) t
 
 This is an unofficial fan-made mod. It isn't made or supported by the game's developer.
 
-**Status: 0.3.0 is a test version.** It's been played in the game by one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first.
+**Status: 0.3.1 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **Co-op didn't work in any version before 0.3.1,** so everyone needs this one.
 
 ## How it works
 
@@ -38,10 +38,11 @@ Everyone in the game needs the same version of all of these. If your versions di
 
 1. Install [MelonLoader](https://github.com/LavaGang/MelonLoader/releases) 0.7.3.
 2. Install [S1API (Forked)](https://github.com/ifBars/S1API/releases) 3.2.5 by copying its `Mods` and `Plugins` folders into your Schedule I folder.
-3. Download [`SteamNetworkLib-IL2Cpp.dll`](https://github.com/ifBars/SteamNetworkLib/releases/tag/v1.6.0) 1.6.0, **rename it to `SteamNetworkLib.dll`**, and put it in the `UserLibs` folder (not `Mods`).
-4. Put [`TexasHoldem.dll`](download/TexasHoldem.dll) in the `Mods` folder.
+3. Put [`TexasHoldem.dll`](download/TexasHoldem.dll) in the `Mods` folder.
 
-If you already play with [VIP Orders](https://github.com/vitiuaprevot/Schedule1-VIPOrdersMod), you only need step 4.
+If you already play with [VIP Orders](https://github.com/vitiuaprevot/Schedule1-VIPOrdersMod), you only need step 3.
+
+Versions before 0.3.1 also needed `SteamNetworkLib.dll` in `UserLibs`. This one doesn't.
 
 ## Settings
 
@@ -56,6 +57,7 @@ Saves are in `%USERPROFILE%\AppData\LocalLow\TVGS\Schedule I\Saves`.
 
 ## What changed
 
+- **0.3.1:** bug fixes. Co-op never connected; the mod now uses the game's own lobby and no longer needs SteamNetworkLib. Leaving in the middle of a hand charges you straight away, and gives back any bet nobody called. A round of drinks lasts 8 full hands. The table no longer gets stuck when everyone's all in and someone leaves.
 - **0.3.0:** bluffing habits, table talk, rounds of drinks, adding chips at the table, your chances and your record. There's also a sign downstairs, and more time to buy back in after losing everything.
 - **0.2.0:** the table moved from the casino floor to its own room upstairs, with fewer people around it. Your cards and the table's cards are shown large on the screen, the cards that won light up, people no longer shake in their chairs, and cards and chips slide, flip and spin.
 - **0.1.0:** first version.
