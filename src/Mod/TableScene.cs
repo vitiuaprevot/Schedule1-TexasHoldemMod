@@ -11,6 +11,7 @@ using TexasHoldem.Core;
 using UnityEngine;
 using UnityEngine.AI;
 using GameAvatar = Il2CppScheduleOne.AvatarFramework.Avatar;
+using Random = UnityEngine.Random;
 using GamePlayer = Il2CppScheduleOne.PlayerScripts.Player;
 
 namespace TexasHoldem;
@@ -18,8 +19,8 @@ namespace TexasHoldem;
 /// <summary>Everything you can see at the poker table. It only shows what the last <see cref="TableState"/> says.</summary>
 internal sealed class TableScene
 {
-    /// <summary>The middle of the table, on the casino floor.</summary>
-    public static readonly Vector3 Place = new(15.9f, 0.9f, 92.1f);
+    /// <summary>The middle of the table, in the room upstairs in the casino.</summary>
+    public static readonly Vector3 Place = new(11.4f, 4.212f, 87.9f);
     private const float CardHeight = 0.12f, Top = Shapes.Height + 0.002f;
     private static readonly Color[] ChipColors = { new(0.62f, 0.09f, 0.08f), new(0.08f, 0.4f, 0.18f), new(0.05f, 0.05f, 0.06f), new(0.32f, 0.12f, 0.45f), new(0.85f, 0.6f, 0.1f) };
     private static readonly int[] ChipValues = { 5, 25, 100, 500, 1000 };
@@ -31,17 +32,26 @@ internal sealed class TableScene
     private sealed class Chair
     {
         public Transform Root = null!;
+        public GameObject Reach = null!;
         public AvatarSeat? Seat;
         public string Id = "";
         public GameObject? Person;
         public GamePlayer? Player;
+        public Body? Body;
+        public float LookAgain;
     }
 
+    /// <summary>Something sliding across the table.</summary>
     private sealed class Moving
     {
         public Transform What = null!;
         public Vector3 From, To;
-        public float Start, Length;
+        public Quaternion Turn = Quaternion.identity, TurnFrom = Quaternion.identity;
+        public float Start, Length, Lift, Spin;
+        /// <summary>The face a card gets when it turns over on the way.</summary>
+        public Sprite? Flip;
+        public Vector3 Size;
+        public bool Vanish;
     }
 
     private readonly GameObject _root;
@@ -54,8 +64,11 @@ internal sealed class TableScene
     private readonly Dictionary<string, AudioClip> _clips = new();
     private Sprite[]? _faces;
     private Sprite? _back;
-    private Material? _cardPaint;
     private TableState? _last;
+    private string _me = "";
+    private Vector3 _viewer = Vector3.back;
+
+    public static Material? CardPaint { get; private set; }
 
     public TableScene()
     {
@@ -64,7 +77,7 @@ internal sealed class TableScene
         Shapes.Table(_root.transform);
         _pieces = new GameObject("Pieces").transform;
         _pieces.SetParent(_root.transform, false);
-        Words("TEXAS HOLD'EM", new Vector3(0, Top + 0.001f, -0.2f), 0.55f, new Color(0.75f, 0.62f, 0.3f));
+        foreach (int end in new[] { 1, -1 }) Words("TEXAS HOLD'EM", new Vector3(0, Top + 0.001f, end * 0.47f), 0.5f, new Color(0.6f, 0.5f, 0.24f)).transform.localRotation = Flat(new Vector3(0, 0, -end));
 
         Solid = new GameObject("Solid");
         Solid.transform.SetParent(_root.transform, false);
@@ -78,17 +91,20 @@ internal sealed class TableScene
 
         for (int i = 0; i < _chairs.Length; i++) _chairs[i] = MakeChair(i);
         LoadCards();
+        Room.Build(_root.transform, _faces!);
         _sound = LoadSounds();
         try { _dealer = Person("Dealer", false, 6, On(180, 0.42f, 0), Facing(180), null); }
         catch (Exception e) { MelonLogger.Warning($"The table has no dealer: {e.Message}"); }
     }
 
     public GameObject Solid { get; }
+    /// <summary>What you can point at to play: the table, and every chair with whoever is in it.</summary>
+    public IEnumerable<GameObject> Targets => _chairs.Select(c => c.Reach).Prepend(Solid);
     public bool Alive => _root != null;
 
     // ---- places ----
 
-    private static float Angle(int seat) => 180 - 360f / 7 * (seat + 1);
+    private static float Angle(int seat) => 180 - 360f / (Table.Chairs + 1) * (seat + 1);
 
     /// <summary>A spot around the table, so far out from the edge of the felt.</summary>
     private static Vector3 On(float angle, float outward, float y)
@@ -111,10 +127,13 @@ internal sealed class TableScene
     /// <summary>Where the camera goes for someone in this chair, or for someone about to sit down.</summary>
     public static (Vector3 Position, Quaternion Rotation) View(int? seat)
     {
-        float angle = seat is { } s ? Angle(s) : -90;
-        var from = On(angle, seat == null ? 1.1f : 0.62f, seat == null ? 1.95f : 1.62f);
-        return (Place + from, Quaternion.LookRotation(new Vector3(0, Shapes.Height - 0.08f, 0) - from, Vector3.up));
+        float angle = seat is { } s ? Angle(s) : 90;
+        var from = On(angle, seat == null ? 0.95f : 0.5f, seat == null ? 1.8f : 1.5f);
+        return (Place + from, Quaternion.LookRotation(new Vector3(0, Shapes.Height + (seat == null ? 0.1f : 0.22f), 0) - from, Vector3.up));
     }
+
+    private static Vector3 Head(int seat) => Place + On(Angle(seat), 0.4f, 1.22f);
+    private static Vector3 HoleCards(int seat) => Place + On(Angle(seat), -0.13f, Top);
 
     // ---- furniture and people ----
 
@@ -124,6 +143,12 @@ internal sealed class TableScene
         chair.Root.SetParent(_root.transform, false);
         chair.Root.localPosition = On(Angle(i), 0.42f, 0);
         chair.Root.localRotation = Facing(Angle(i));
+        chair.Reach = new GameObject("Reach");
+        chair.Reach.transform.SetParent(chair.Root, false);
+        var reach = chair.Reach.AddComponent<BoxCollider>();
+        reach.isTrigger = true;
+        reach.center = new Vector3(0, 0.7f, 0);
+        reach.size = new Vector3(0.6f, 1.4f, 0.6f);
         var original = Resources.FindObjectsOfTypeAll<AvatarSeat>()
             .Where(s => s.name.StartsWith("Outdoor chair") && s.GetComponentsInChildren<MeshFilter>(true).All(m => m.sharedMesh != null && !m.sharedMesh.name.StartsWith("Combined")))
             .FirstOrDefault();
@@ -172,9 +197,10 @@ internal sealed class TableScene
             var who = state.Seats.FirstOrDefault(s => s.Seat == i);
             if ((who?.Id ?? "") == chair.Id) continue;
             if (chair.Person != null) UnityEngine.Object.Destroy(chair.Person);
-            if (chair.Player != null) StandUp(chair.Player);
+            if (chair.Player != null) StandUp(chair);
             chair.Person = null;
             chair.Player = null;
+            chair.Body = null;
             chair.Id = who?.Id ?? "";
             if (who == null) continue;
             try
@@ -185,14 +211,20 @@ internal sealed class TableScene
                     SitIn(player.Avatar, chair.Seat, 0.2f);
                     chair.Player = player;
                 }
+                var avatar = chair.Player != null ? chair.Player.Avatar : chair.Person != null ? chair.Person.GetComponent<GameAvatar>() : null;
+                if (avatar != null) chair.Body = new Body(avatar, _root.transform, Place + Vector3.up * Top);
             }
             catch (Exception e) { MelonLogger.Warning($"{who.Name} can't be shown in their chair: {e.Message}"); }
         }
     }
 
-    private static void StandUp(GamePlayer player)
+    private static void StandUp(Chair chair)
     {
-        try { player.Avatar.Animation.SetSeat(null, Sitting, 0.2f); }
+        try
+        {
+            chair.Body?.Free();
+            chair.Player!.Avatar.Animation.SetSeat(null, Sitting, 0.2f);
+        }
         catch (Exception e) { MelonLogger.Warning($"A player's character can't be stood up: {e.Message}"); }
     }
 
@@ -218,7 +250,7 @@ internal sealed class TableScene
         foreach (var r in card.GetComponentsInChildren<SpriteRenderer>(true))
         {
             if (r.name == "Back") _back = r.sprite;
-            _cardPaint = r.sharedMaterial;
+            CardPaint = r.sharedMaterial;
         }
     }
 
@@ -235,7 +267,8 @@ internal sealed class TableScene
         go.transform.localRotation = turn;
         var r = go.AddComponent<SpriteRenderer>();
         r.sprite = sprite;
-        r.sharedMaterial = _cardPaint;
+        r.sharedMaterial = CardPaint;
+        r.color = Bright;
         return go;
     }
 
@@ -281,71 +314,220 @@ internal sealed class TableScene
         return true;
     }
 
-    private void Deal(GameObject? card, float wait)
+    private static readonly Vector3 Deck = On(180, -0.12f, Top + 0.05f), Muck = On(180, -0.3f, Top);
+
+    /// <summary>A card comes from the dealer, spinning, and turns over at the end if it has a face to show.</summary>
+    private void Deal(GameObject card, float wait, Sprite? face = null)
     {
-        if (card == null) return;
         var t = card.transform;
-        _moving.Add(new Moving { What = t, From = On(180, -0.1f, Top + 0.05f), To = t.localPosition, Start = Time.time + wait, Length = 0.28f });
-        t.localPosition = On(180, -0.1f, -0.2f);
+        if (face != null) card.GetComponent<SpriteRenderer>().sprite = _back;
+        Slide(t, Deck, t.localPosition, wait, face == null ? 0.34f : 0.55f, 0.05f, spin: 360, flip: face);
     }
+
+    private Moving Slide(Transform what, Vector3 from, Vector3 to, float wait, float length, float lift, float spin = 0, Sprite? flip = null, bool vanish = false)
+    {
+        _moving.RemoveAll(m => m.What == what);
+        var move = new Moving
+        {
+            What = what, From = from, To = to, Turn = what.localRotation, TurnFrom = what.localRotation, Size = what.localScale,
+            Start = Time.time + wait, Length = length, Lift = lift, Spin = spin, Flip = flip, Vanish = vanish,
+        };
+        what.localPosition = from;
+        if (wait > 0 && !vanish) what.gameObject.SetActive(false);
+        _moving.Add(move);
+        return move;
+    }
+
+    private static Vector3 StackPlace(int seat) => On(Angle(seat), -0.07f, Top) + Side(seat) * 0.22f;
+    private static Vector3 BetPlace(int seat) => On(Angle(seat), -0.36f, Top);
+    private static Vector3 Side(int seat) => Vector3.Cross(Vector3.up, -On(Angle(seat), 0, 0).normalized);
+    private Vector3 PotPlace => _viewer * 0.21f + Vector3.up * Top;
 
     /// <param name="me">This player's id.</param>
     /// <param name="viewer">Which way the cards in the middle should be read.</param>
     public void Show(TableState state, string me, Vector3 viewer)
     {
         _kept.Clear();
+        _me = me;
+        _viewer = viewer.normalized;
         Seat(state, me);
         // the dealer goes home when the casino closes
         if (_dealer != null && _dealer.activeSelf != (state.Seats.Count > 0)) _dealer.SetActive(state.Seats.Count > 0);
         var right = Vector3.Cross(Vector3.up, viewer).normalized;
         bool playing = state.Phase is Phase.Betting or Phase.Result;
+        var before = _last != null && _last.Table == state.Table ? _last : null;
+        bool sameHand = before != null && before.Hand == state.Hand;
+        var best = Best(state);
         int dealt = 0;
         string look = $"{viewer.x:F1}{viewer.z:F1}";
         for (int i = 0; i < state.Board.Length; i++)
         {
             int c = state.Board[i], n = i;
             string key = $"{state.Hand} board {i} {look}";
-            if (Keep(key, () => Card(key, c, right * ((n - 2) * 0.152f) + Vector3.up * Top, Flat(viewer), 1.7f))) Deal(_shown[key], dealt++ * 0.12f);
+            if (Keep(key, () => Card(key, c, right * ((n - 2) * 0.152f) + Vector3.up * Top, Flat(viewer), 1.7f)) && !(sameHand && before!.Board.Length > i)) Deal(_shown[key], dealt++ * 0.16f, _faces![c]);
+            _shown[key].GetComponent<SpriteRenderer>().color = best == null || best.Contains(c) ? Bright : Dull;
         }
-        if (dealt > 0) Play(dealt > 1 ? "deal" : "flip");
+        if (dealt > 0)
+        {
+            Play(dealt > 1 ? "deal" : "flip");
+            Gesture(_dealer, "GrabItem");
+            foreach (var chair in _chairs) chair.Body?.Look(Place + Vector3.up * Top, 1.2f + Random.value);
+        }
 
         dealt = 0;
+        int players = state.Seats.Count(s => s.InHand);
         foreach (var seat in state.Seats)
         {
             float angle = Angle(seat.Seat);
             var inward = -On(angle, 0, 0).normalized;
-            var side = Vector3.Cross(Vector3.up, inward);
+            var side = Side(seat.Seat);
             if (playing && seat.InHand && !seat.Folded)
+            {
                 for (int i = 0; i < 2; i++)
                 {
                     int n = i, card = seat.Shown && seat.Cards.Length > i ? seat.Cards[i] : -1;
-                    string key = $"{state.Hand} seat {seat.Seat} card {i} {card}";
-                    bool turned = card >= 0 && _shown.ContainsKey($"{state.Hand} seat {seat.Seat} card {i} -1");
-                    bool isNew = Keep(key, () => Card(key, card, On(angle, -0.13f, Top + n * 0.001f) + side * ((n - 0.5f) * (card >= 0 ? 0.092f : 0.05f)), Flat(card >= 0 ? viewer : inward) * Quaternion.Euler(0, 0, card >= 0 ? 0 : (n - 0.5f) * -8)));
-                    if (isNew && !turned) Deal(_shown[key], dealt++ * 0.1f);
+                    string key = $"{state.Hand} seat {seat.Seat} card {i} {card}", hidden = $"{state.Hand} seat {seat.Seat} card {i} -1";
+                    bool isNew = Keep(key, () => Card(key, card, On(angle, -0.13f, Top + n * 0.001f) + side * ((n - 0.5f) * (card >= 0 ? 0.125f : 0.05f)), Flat(card >= 0 ? viewer : inward) * Quaternion.Euler(0, 0, card >= 0 ? 0 : (n - 0.5f) * -8), card >= 0 ? 1.35f : 1));
+                    if (isNew && card >= 0 && _shown.TryGetValue(hidden, out var back) && back != null)
+                    {
+                        // turned over where it lies
+                        _shown[key].GetComponent<SpriteRenderer>().sprite = _back;
+                        var turn = Slide(_shown[key].transform, back.transform.localPosition, _shown[key].transform.localPosition, 0, 0.45f, 0.06f, flip: _faces![card]);
+                        turn.TurnFrom = back.transform.localRotation;
+                        UnityEngine.Object.Destroy(back);
+                        _shown.Remove(hidden);
+                    }
+                    // one card each, then the second, starting left of the button
+                    else if (isNew && !(sameHand && before!.Seats.Any(s => s.Id == seat.Id && s.InHand))) Deal(_shown[key], ((seat.Seat - state.Button - 1 + Table.Chairs) % Table.Chairs + i * players) * 0.1f);
+                    if (isNew && card < 0) dealt++;
+                    _shown[key].GetComponent<SpriteRenderer>().color = card < 0 || best == null || best.Contains(card) ? Bright : Dull;
                 }
-            Chips($"stack {seat.Seat}", seat.Stack, On(angle, -0.07f, Top) + side * 0.22f, side);
-            if (state.Phase != Phase.Result) Chips($"bet {seat.Seat}", seat.Bet, On(angle, -0.36f, Top), side);
+            }
+            Chips($"stack {seat.Seat}", seat.Stack, StackPlace(seat.Seat), side);
+            if (state.Phase != Phase.Result && seat.Bet > 0)
+            {
+                string key = $"bet {seat.Seat}";
+                int had = sameHand ? before!.Seats.FirstOrDefault(s => s.Id == seat.Id)?.Bet ?? 0 : 0;
+                bool isNew = !_shown.ContainsKey($"{key}={seat.Bet}");
+                Chips(key, seat.Bet, BetPlace(seat.Seat), side);
+                if (isNew) Slide(_shown[$"{key}={seat.Bet}"].transform, had > 0 ? BetPlace(seat.Seat) + Vector3.up * 0.03f : StackPlace(seat.Seat), BetPlace(seat.Seat), 0.12f, had > 0 ? 0.15f : 0.32f, had > 0 ? 0 : 0.06f);
+            }
             if (state.Button == seat.Seat && state.Hand > 0) Keep($"button {seat.Seat}", () => DealerButton(On(angle, -0.23f, Top) - side * 0.17f, viewer));
         }
         if (dealt > 0) Play("deal");
-        int bets = state.Seats.Sum(s => s.Bet);
-        if (state.Phase == Phase.Betting) Chips("pot", state.Pot - bets, viewer.normalized * 0.21f + Vector3.up * Top, right);
+        int bets = state.Seats.Sum(s => s.Bet), pot = state.Pot - bets;
+        if (state.Phase == Phase.Betting && pot > 0)
+        {
+            bool isNew = !_shown.ContainsKey($"pot={pot}");
+            Chips("pot", pot, PotPlace, right);
+            if (isNew) Slide(_shown[$"pot={pot}"].transform, PotPlace, PotPlace, 0.32f, 0.01f, 0);
+        }
         else if (state.Phase == Phase.Result)
             foreach (var w in state.Winners.GroupBy(w => w.Seat))
-                Chips($"won {w.Key}", w.Sum(x => x.Amount), On(Angle(w.Key), -0.33f, Top), Vector3.Cross(Vector3.up, -On(Angle(w.Key), 0, 0).normalized));
+            {
+                int amount = w.Sum(x => x.Amount);
+                string key = $"won {w.Key}={amount}";
+                bool isNew = !_shown.ContainsKey(key);
+                Chips($"won {w.Key}", amount, On(Angle(w.Key), -0.33f, Top), Side(w.Key));
+                if (isNew && _shown.ContainsKey(key)) Slide(_shown[key].transform, PotPlace, On(Angle(w.Key), -0.33f, Top), 0.7f, 0.5f, 0.05f);
+            }
 
         foreach (var gone in _shown.Keys.Where(k => !_kept.Contains(k)).ToList())
         {
-            if (_shown[gone] != null) UnityEngine.Object.Destroy(_shown[gone]);
+            var piece = _shown[gone];
             _shown.Remove(gone);
+            if (piece != null) ClearAway(gone, piece.transform, state);
         }
-        if (_last != null && _last.Table == state.Table && state.Phase != Phase.Idle)
-        {
-            if (state.Seats.Any(s => s.Bet > (_last.Seats.FirstOrDefault(x => x.Id == s.Id)?.Bet ?? 0))) Play("chips");
-            if (state.Phase == Phase.Result && _last.Phase == Phase.Betting) Play("chips");
-        }
+        if (before != null) React(before, state);
         _last = state;
+    }
+
+    private static readonly Color Bright = new(0.6f, 0.6f, 0.6f), Dull = new(0.2f, 0.2f, 0.2f);
+
+    /// <summary>The cards that won, once they've been turned over.</summary>
+    public static HashSet<int>? Best(TableState state)
+    {
+        if (state.Phase != Phase.Result || state.Board.Length < 5) return null;
+        var best = new HashSet<int>();
+        foreach (var w in state.Winners)
+            if (state.Seats.FirstOrDefault(s => s.Seat == w.Seat) is { Shown: true, Cards.Length: 2 } seat) best.UnionWith(HandRank.Used(seat.Cards.Concat(state.Board).ToArray()));
+        return best.Count > 0 ? best : null;
+    }
+
+    /// <summary>Nothing just disappears: cards go back to the dealer, bets to the pot and winnings to their owner.</summary>
+    private void ClearAway(string key, Transform piece, TableState state)
+    {
+        var from = piece.localPosition;
+        string what = key.Split('=')[0];
+        int seat = what.StartsWith("bet ") || what.StartsWith("won ") ? int.Parse(what[4..]) : -1;
+        if (!piece.gameObject.activeSelf) UnityEngine.Object.Destroy(piece.gameObject);
+        else if (what.StartsWith("bet "))
+        {
+            if (_kept.Any(k => k.StartsWith(what + "="))) UnityEngine.Object.Destroy(piece.gameObject, 0.13f);
+            else Slide(piece, from, PotPlace, 0, 0.34f, 0.02f, vanish: true);
+        }
+        else if (what.StartsWith("won ")) Slide(piece, from, StackPlace(seat), 0, 0.35f, 0.03f, vanish: true);
+        else if (what == "pot") UnityEngine.Object.Destroy(piece.gameObject, state.Phase == Phase.Result ? 0.7f : 0.32f);
+        else if (what.Contains(" seat ") || what.Contains(" board "))
+        {
+            var spot = Muck + new Vector3(Random.Range(-0.03f, 0.03f), 0, Random.Range(-0.05f, 0.05f));
+            // another viewer's copy of the board isn't really leaving the table
+            if (what.Contains(" board ") && state.Board.Length > 0 && what.StartsWith(state.Hand + " ")) UnityEngine.Object.Destroy(piece.gameObject);
+            else Slide(piece, from, spot, 0, 0.4f, 0.02f, spin: Random.Range(-160, 160), vanish: true);
+        }
+        else UnityEngine.Object.Destroy(piece.gameObject);
+    }
+
+    private static void Gesture(GameObject? person, string what)
+    {
+        if (person != null && person.activeSelf) person.GetComponent<GameAvatar>().Animation.SetTrigger(what);
+    }
+
+    /// <summary>Hands, heads and sounds, by what changed since the last time.</summary>
+    private void React(TableState before, TableState state)
+    {
+        bool result = state.Phase == Phase.Result && before.Phase == Phase.Betting;
+        if (state.Phase != Phase.Idle && state.Seats.Any(s => s.Bet > (before.Hand == state.Hand ? before.Seats.FirstOrDefault(x => x.Id == s.Id)?.Bet ?? 0 : 0)) || result) Play("chips");
+        foreach (var seat in state.Seats)
+        {
+            var chair = _chairs[seat.Seat];
+            if (chair.Body == null) continue;
+            string was = before.Hand == state.Hand ? before.Seats.FirstOrDefault(s => s.Id == seat.Id)?.Last ?? "" : "";
+            if (seat.Last != was && seat.Last != "")
+            {
+                string? gesture = seat.Last switch { "Fold" => "DisagreeWave", "Check" => "Nod", "All in" => "ConversationGesture1", "Small blind" or "Big blind" => null, _ => "GrabItem" };
+                if (gesture != null) chair.Body.Do(gesture);
+                foreach (var other in _chairs) if (other != chair) other.Body?.Look(Head(seat.Seat), 0.7f + Random.value);
+            }
+            if (!result) continue;
+            var won = state.Winners.FirstOrDefault(w => w.Seat == seat.Seat);
+            if (won != null) chair.Body.Do(state.Pot >= Table.Tiers[state.Tier].Big * 40 ? "ConversationGesture1" : "ThumbsUp", 1.1f);
+            else if (state.Winners.Count > 0) chair.Body.Look(Head(state.Winners[0].Seat), 2 + Random.value);
+        }
+    }
+
+    /// <summary>Between the big moments people look at whoever is thinking, the cards, or each other.</summary>
+    private void LookAround()
+    {
+        if (_last == null) return;
+        for (int i = 0; i < _chairs.Length; i++)
+        {
+            var chair = _chairs[i];
+            if (chair.Body is not { Alive: true } body) continue;
+            if (Time.time >= chair.LookAgain)
+            {
+                chair.LookAgain = Time.time + Random.Range(1.2f, 3.8f);
+                var seat = _last.Seats.FirstOrDefault(s => s.Seat == i);
+                bool acting = _last.Phase == Phase.Betting && _last.ToAct == i;
+                float dice = Random.value;
+                var others = _last.Seats.Where(s => s.Seat != i).ToList();
+                if (seat is { InHand: true, Folded: false } && dice < (acting ? 0.6f : 0.2f)) body.Look(HoleCards(i));
+                else if (!acting && _last.ToAct >= 0 && dice < 0.65f) body.Look(Head(_last.ToAct));
+                else if (others.Count == 0 || dice < 0.8f) body.Look(Place + Vector3.up * Top);
+                else body.Look(Head(others[Random.Range(0, others.Count)].Seat));
+            }
+            body.Update();
+        }
     }
 
     private GameObject DealerButton(Vector3 at, Vector3 viewer)
@@ -369,7 +551,7 @@ internal sealed class TableScene
         words.alignment = TextAlignmentOptions.Center;
         words.rectTransform.sizeDelta = new Vector2(2, 0.3f);
         go.transform.localPosition = at;
-        go.transform.localRotation = Flat(Vector3.forward);
+        go.transform.localRotation = Flat(Vector3.back);
         return go;
     }
 
@@ -392,28 +574,44 @@ internal sealed class TableScene
     public void Play(string what)
     {
         if (!Settings.Sounds || _sound == null) return;
-        int n = UnityEngine.Random.Range(1, 5);
+        int n = Random.Range(1, 5);
         string name = what switch { "deal" => $"Playing card deal {n}", "flip" => "Playing card flip", "win" => "cash-register-kaching-sound-effect-125042", _ => $"coin_drop_0{Math.Min(n, 3)}" };
         if (_clips.TryGetValue(name, out var clip) && clip != null) _sound.PlayOneShot(clip, what == "chips" ? 0.35f : 0.6f);
     }
 
     public void Update()
     {
+        LookAround();
         for (int i = _moving.Count - 1; i >= 0; i--)
         {
             var m = _moving[i];
             if (m.What == null) { _moving.RemoveAt(i); continue; }
             float t = (Time.time - m.Start) / m.Length;
             if (t < 0) continue;
-            float ease = 1 - (1 - Mathf.Clamp01(t)) * (1 - Mathf.Clamp01(t));
-            m.What.localPosition = Vector3.Lerp(m.From, m.To, ease);
-            if (t >= 1) _moving.RemoveAt(i);
+            if (!m.What.gameObject.activeSelf) m.What.gameObject.SetActive(true);
+            t = Mathf.Clamp01(t);
+            // cards that turn over slide first
+            float slide = m.Flip != null && m.Spin != 0 ? Mathf.Clamp01(t / 0.6f) : t;
+            float ease = 1 - Mathf.Pow(1 - slide, 3), left = 1 - ease;
+            m.What.localPosition = Vector3.Lerp(m.From, m.To, ease) + Vector3.up * (Mathf.Sin(ease * Mathf.PI) * m.Lift);
+            m.What.localRotation = Quaternion.AngleAxis(m.Spin * (m.Vanish ? ease : left), Vector3.up) * Quaternion.Slerp(m.TurnFrom, m.Turn, ease);
+            if (m.Flip != null)
+            {
+                float turn = m.Spin != 0 ? Mathf.Clamp01((t - 0.6f) / 0.4f) : t;
+                if (turn >= 0.5f) m.What.GetComponent<SpriteRenderer>().sprite = m.Flip;
+                m.What.localScale = new Vector3(m.Size.x * Mathf.Max(0.02f, Mathf.Abs(Mathf.Cos(turn * Mathf.PI))), m.Size.y, m.Size.z);
+                m.What.localPosition += Vector3.up * (Mathf.Sin(turn * Mathf.PI) * 0.04f);
+            }
+            if (t < 1) continue;
+            _moving.RemoveAt(i);
+            if (m.Vanish) UnityEngine.Object.Destroy(m.What.gameObject);
+            else m.What.localScale = m.Size;
         }
     }
 
     public void Remove()
     {
-        foreach (var chair in _chairs) if (chair.Player != null) StandUp(chair.Player);
+        foreach (var chair in _chairs) if (chair.Player != null) StandUp(chair);
         if (_root != null) UnityEngine.Object.Destroy(_root);
     }
 }

@@ -30,6 +30,8 @@ internal sealed class PokerScreen
     private readonly Button _sit;
     // playing
     private readonly GameObject _hand, _actions;
+    private readonly GameObject _middle;
+    private readonly Image[] _board = new Image[5];
     private readonly Image[] _cards = new Image[2];
     private readonly TextMeshProUGUI _handName, _stack, _callText, _raiseText, _raiseAmount;
     private readonly Button _fold, _call, _raise;
@@ -42,10 +44,13 @@ internal sealed class PokerScreen
         public RectTransform Box = null!;
         public TextMeshProUGUI Name = null!, Stack = null!, Last = null!;
         public Image Time = null!, Back = null!;
+        public readonly Image[] Cards = new Image[2];
     }
 
     private int _tier, _turn = -1, _raiseTo;
-    private float _turnStart;
+    private float _turnStart, _cardsAt;
+    private readonly float[] _boardAt = new float[5];
+    private int _handShown = -1, _boardShown;
     private bool _setting;
     private TableState? _state;
 
@@ -79,12 +84,16 @@ internal sealed class PokerScreen
 
         for (int i = 0; i < _plates.Length; i++) _plates[i] = MakePlate();
 
-        var top = Box("Top", _canvas, new Vector2(0, 1), new Vector2(24, -24), new Vector2(250, 120), Panel);
-        _title = Text(top, "Texas Hold'em", 24, Color.white, new Vector2(0, 32), new Vector2(240, 34));
-        _about = Text(top, "", 17, Soft, new Vector2(0, 4), new Vector2(240, 26));
-        _pot = Text(top, "", 24, Money, new Vector2(0, -30), new Vector2(240, 34));
+        var top = Box("Top", _canvas, new Vector2(0, 1), new Vector2(24, -24), new Vector2(250, 84), Panel);
+        _title = Text(top, "Texas Hold'em", 24, Color.white, new Vector2(0, 16), new Vector2(240, 34));
+        _about = Text(top, "", 17, Soft, new Vector2(0, -14), new Vector2(240, 26));
 
-        _newsBox = Box("News", _canvas, new Vector2(0.5f, 0), new Vector2(0, 206), new Vector2(900, 50), new Color(0, 0, 0, 0.8f)).gameObject;
+        var middle = Box("Middle", _canvas, new Vector2(0.5f, 1), new Vector2(0, -18), new Vector2(628, 206), Panel);
+        _middle = middle.gameObject;
+        for (int i = 0; i < 5; i++) _board[i] = CardImage(middle, new Vector2((i - 2) * 121, 17), new Vector2(112, 158));
+        _pot = Text(middle, "", 24, Money, new Vector2(0, -83), new Vector2(600, 32));
+
+        _newsBox = Box("News", _canvas, new Vector2(0.5f, 0), new Vector2(0, 246), new Vector2(900, 50), new Color(0, 0, 0, 0.8f)).gameObject;
         _news = Text(_newsBox.transform, "", 24, Money, Vector2.zero, new Vector2(880, 50));
 
         _hint = Text(_canvas, "", 18, Color.white, new Vector2(-24, 20), new Vector2(400, 28), new Vector2(1, 0));
@@ -100,28 +109,22 @@ internal sealed class PokerScreen
             _tiers[i] = Press(join, $"${Table.Tiers[i].Small} / ${Table.Tiers[i].Big}", new Vector2((i - 1) * 175, 85), new Vector2(165, 44), Grey, () => { _tier = tier; ShowJoin(); }, out _);
         }
         _buyIn = MakeSlider(join, new Vector2(0, 28), 460, _ => ShowJoin());
+        _buyIn.value = 0.5f;
         _buyInText = Text(join, "", 24, Money, new Vector2(0, -8), new Vector2(500, 34));
         _joinNote = Text(join, "", 16, Soft, new Vector2(0, -48), new Vector2(530, 44));
         _sit = Press(join, "SIT DOWN", new Vector2(0, -115), new Vector2(210, 48), Red, () => SitDown?.Invoke(_tier, BuyIn), out _);
 
         // your cards and buttons
-        var hand = Box("Hand", _canvas, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(980, 196), Panel, "Rectangle_RoundedEdges_Top");
+        var hand = Box("Hand", _canvas, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(1040, 236), new Color(0, 0, 0, 0.88f), "Rectangle_RoundedEdges_Top");
         _hand = hand.gameObject;
-        for (int i = 0; i < 2; i++)
-        {
-            var card = new GameObject("Card").AddComponent<Image>();
-            card.transform.SetParent(hand, false);
-            card.rectTransform.sizeDelta = new Vector2(102, 144);
-            card.rectTransform.anchoredPosition = new Vector2(-420 + i * 110, 14);
-            card.preserveAspect = true;
-            _cards[i] = card;
-        }
-        _handName = Text(hand, "", 18, Gold, new Vector2(-365, -77), new Vector2(240, 28));
-        _stack = Text(hand, "", 24, Money, new Vector2(-135, 62), new Vector2(210, 34));
-        Text(hand, "Your chips", 15, Soft, new Vector2(-135, 36), new Vector2(210, 24));
+        for (int i = 0; i < 2; i++) _cards[i] = CardImage(hand, new Vector2(-440 + i * 138, 16), new Vector2(130, 184));
+        _handName = Text(hand, "", 18, Gold, new Vector2(-371, -96), new Vector2(300, 28));
+        _stack = Text(hand, "", 24, Money, new Vector2(-105, 70), new Vector2(210, 34));
+        Text(hand, "Your chips", 15, Soft, new Vector2(-105, 44), new Vector2(210, 24));
         var actions = new GameObject("Actions").AddComponent<RectTransform>();
         actions.SetParent(hand, false);
         actions.sizeDelta = Vector2.zero;
+        actions.anchoredPosition = new Vector2(30, 0);
         _actions = actions.gameObject;
         _fold = Press(actions, "FOLD", new Vector2(-135, -30), new Vector2(200, 56), Grey, () => Do(Move.Fold), out _);
         _call = Press(actions, "", new Vector2(85, -30), new Vector2(220, 56), Grey, () => Do(_state!.ToCall > 0 ? Move.Call : Move.Check), out _callText);
@@ -135,7 +138,7 @@ internal sealed class PokerScreen
             Press(actions, names[i], new Vector2(80 + i * 110, 26), new Vector2(102, 28), Grey, () => Preset(which), out var label);
             label.fontSize = 15;
         }
-        var bar = Box("Time", hand, new Vector2(0.5f, 0), new Vector2(110, 14), new Vector2(690, 6), new Color(1, 1, 1, 0.12f));
+        var bar = Box("Time", hand, new Vector2(0.5f, 0), new Vector2(140, 16), new Vector2(690, 6), new Color(1, 1, 1, 0.12f));
         _time = Box("Left", bar, new Vector2(0, 0.5f), Vector2.zero, new Vector2(690, 6), Gold).GetComponent<Image>();
         _time.rectTransform.pivot = new Vector2(0, 0.5f);
         Close();
@@ -165,7 +168,17 @@ internal sealed class PokerScreen
         if (others) _tier = state.Tier;
         var stakes = Table.Tiers[others ? state.Tier : _tier];
         _about.text = $"${stakes.Small} / ${stakes.Big} blinds";
+        bool playing = state.Phase is Phase.Betting or Phase.Result;
+        var best = TableScene.Best(state);
+        _middle.SetActive(playing);
+        _middle.GetComponent<Image>().enabled = state.Board.Length > 0;
+        _pot.rectTransform.anchoredPosition = new Vector2(0, state.Board.Length > 0 ? -83 : 80);
+        // the cards on the screen turn up when the ones on the table do
+        if (state.Hand != _handShown) { _handShown = state.Hand; _boardShown = 0; _cardsAt = Time.time + (state.Board.Length == 0 ? 0.9f : 0); }
+        for (int i = _boardShown; i < state.Board.Length; i++) _boardAt[i] = Time.time + 0.4f + (i - _boardShown) * 0.16f;
+        _boardShown = state.Board.Length;
         _pot.text = state.Pot > 0 ? $"Pot ${state.Pot:N0}" : "";
+        for (int i = 0; i < 5; i++) Put(_board[i], playing && i < state.Board.Length ? state.Board[i] : -1, best);
         _hint.text = me != null || waiting ? "Esc  Leave the table" : "Esc  Back";
         _join.SetActive(me == null && !waiting);
         _hand.SetActive(me != null);
@@ -190,6 +203,7 @@ internal sealed class PokerScreen
             plate.Name.text = seat!.Name;
             plate.Stack.text = $"${seat.Stack:N0}";
             plate.Last.text = Said(state, seat);
+            for (int c = 0; c < 2; c++) Put(plate.Cards[c], playing && seat.Shown && seat.Cards.Length == 2 ? seat.Cards[c] : -1, best);
             plate.Name.color = plate.Stack.color = Color.white;
             plate.Stack.color = Money;
             float dim = seat.Folded ? 0.45f : 1;
@@ -202,10 +216,8 @@ internal sealed class PokerScreen
         bool cards = me.InHand && me.Cards.Length == 2;
         for (int i = 0; i < 2; i++)
         {
-            _cards[i].enabled = cards;
-            if (!cards) continue;
-            _cards[i].sprite = _scene.Face(me.Cards[i]);
-            _cards[i].color = me.Folded ? new Color(1, 1, 1, 0.35f) : Color.white;
+            Put(_cards[i], cards ? me.Cards[i] : -1, me.Shown ? best : null);
+            if (me.Folded) _cards[i].color = new Color(1, 1, 1, 0.35f);
         }
         _handName.text = !cards ? "" : me.Folded ? "Folded" : Best(me.Cards, state.Board);
         _stack.text = $"${me.Stack:N0}";
@@ -217,6 +229,15 @@ internal sealed class PokerScreen
         _raise.gameObject.SetActive(state.CanRaise);
         _raiseSlider.gameObject.SetActive(state.CanRaise);
         foreach (var b in _presets) b.SetActive(state.CanRaise);
+    }
+
+    /// <summary>Shows a card, or nothing for -1. Cards that didn't help win go dark.</summary>
+    private void Put(Image image, int card, HashSet<int>? best)
+    {
+        image.enabled = card >= 0;
+        if (card < 0) return;
+        image.sprite = _scene.Face(card);
+        image.color = best == null || best.Contains(card) ? Color.white : new Color(0.4f, 0.4f, 0.4f);
     }
 
     private static string Said(TableState state, SeatState seat)
@@ -260,6 +281,8 @@ internal sealed class PokerScreen
         if (!IsOpen || _state == null) return;
         float left = Mathf.Clamp01(1 - (Time.time - _turnStart) / Table.TurnSeconds);
         _time.rectTransform.sizeDelta = new Vector2(690 * left, 6);
+        for (int i = 0; i < 2; i++) _cards[i].transform.localScale = Pop(_cardsAt + i * 0.12f);
+        for (int i = 0; i < 5; i++) _board[i].transform.localScale = Pop(_boardAt[i]);
         for (int i = 0; i < _plates.Length; i++)
         {
             var plate = _plates[i];
@@ -269,9 +292,15 @@ internal sealed class PokerScreen
             var size = _canvas.sizeDelta;
             float x = at.x / scale, y = at.y / scale;
             if (at.z < 0) { x = size.x - x; y = 0; }
-            plate.Box.anchoredPosition = new Vector2(Mathf.Clamp(x, 100, size.x - 100), Mathf.Clamp(y, 250, size.y - 60));
+            plate.Box.anchoredPosition = new Vector2(Mathf.Clamp(x, 100, size.x - 100), Mathf.Clamp(y, 345, size.y - 60));
             plate.Time.rectTransform.sizeDelta = new Vector2(176 * left, 4);
         }
+    }
+
+    private static Vector3 Pop(float at)
+    {
+        float t = Mathf.Clamp01((Time.time - at) / 0.18f);
+        return new Vector3(t * (2 - t), 1, 1);
     }
 
     // ---- raising ----
@@ -335,6 +364,18 @@ internal sealed class PokerScreen
         }
         image.raycastTarget = false;
         return rect;
+    }
+
+    private static Image CardImage(Transform parent, Vector2 at, Vector2 size)
+    {
+        var card = new GameObject("Card").AddComponent<Image>();
+        card.transform.SetParent(parent, false);
+        card.rectTransform.sizeDelta = size;
+        card.rectTransform.anchoredPosition = at;
+        card.preserveAspect = true;
+        card.raycastTarget = false;
+        card.enabled = false;
+        return card;
     }
 
     private static TextMeshProUGUI Text(Transform parent, string words, float size, Color color, Vector2 at, Vector2 box, Vector2? anchor = null)
@@ -404,6 +445,7 @@ internal sealed class PokerScreen
         plate.Name = Text(box, "", 17, Color.white, new Vector2(0, 26), new Vector2(180, 24));
         plate.Stack = Text(box, "", 21, Money, new Vector2(0, 2), new Vector2(180, 28));
         plate.Last = Text(box, "", 14, Soft, new Vector2(0, -23), new Vector2(184, 22));
+        for (int i = 0; i < 2; i++) plate.Cards[i] = CardImage(box, new Vector2(136 + i * 78, 0), new Vector2(74, 104));
         plate.Time = Box("Left", box, new Vector2(0, 0), new Vector2(7, 3), new Vector2(176, 4), Gold).GetComponent<Image>();
         return plate;
     }

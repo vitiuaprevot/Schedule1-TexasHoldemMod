@@ -31,7 +31,7 @@ static class TableTests
     public static void Run(Action<string, bool> check)
     {
         var g = new Game();
-        check("regulars sit at the table before anyone joins, with a free chair", g.Bots == 5 && g.Table.State().Seats.Count == 5 && g.Table.State().Hand == 0);
+        check("regulars sit at the table before anyone joins, with a free chair", g.Bots == 4 && g.Table.State().Seats.Count == 4 && Table.Chairs == 5 && g.Table.State().Hand == 0);
         g.Open = false; g.Step();
         check("nobody sits there when the casino is closed", g.Bots == 0);
 
@@ -40,7 +40,7 @@ static class TableTests
         check("sitting down gives you the chips you bought and costs nothing yet", a.Seat is { Stack: 500, Name: "Ann" } && g.Cash["A"] == 5000);
         check("the first player's stakes count", g.Table.State().Tier == 0 && g.Table.State().Seats.All(s => s.Stack is >= 200 and <= 1000));
         g.Until(() => a.State!.Hand == 1 && a.Seat!.Cards.Length == 2);
-        check("a hand starts and I get two cards", a.Seat!.Cards.Length == 2 && a.State!.Seats.Count == 5);
+        check("a hand starts and I get two cards", a.Seat!.Cards.Length == 2 && a.State!.Seats.Count == 4);
         check("nobody else's cards are sent", a.State!.Seats.Where(s => s.Bot).All(s => s.Cards.Length == 0 && s.InHand));
         g.Until(() => a.State!.Hand == 2);
         check("cash changes by what the hand won or lost", g.Cash["A"] - 5000 == a.Seat!.Stack + a.Seat.Total - 500);
@@ -50,19 +50,19 @@ static class TableTests
         g = new Game(9); a = g.Add("A", 100000); var b = g.Add("B", 100000);
         a.Sit("Ann", 0, 1000); g.Step(); b.Sit("Bob", 2, 1000); g.Step(); g.Step();
         check("the second player joins the same stakes", g.Table.State().Tier == 0 && b.Seat != null);
-        bool five = true, hidden = true, seatedA = true, seatedB = true; int bought = 2000;
+        bool four = true, hidden = true, seatedA = true, seatedB = true; int bought = 2000;
         for (int i = 0; i < 200000 && g.Table.State().Hand < 150; i++)
         {
             g.Step();
             var s = a.State!;
-            if (s.Phase == Phase.Betting && s.Turn > 2) five &= s.Seats.Count <= 5;
+            if (s.Phase == Phase.Betting && s.Turn > 2) four &= s.Seats.Count <= 4;
             hidden &= s.Seats.All(x => x.Shown || x.Id == "A" || x.Id == "B" || x.Cards.Length == 0);
             if (a.Seat == null && seatedA) a.Sit("Ann", 0, 1000); if (a.Seat != null && !seatedA) bought += 1000; seatedA = a.Seat != null;
             if (b.Seat == null && seatedB) b.Sit("Bob", 0, 1000); if (b.Seat != null && !seatedB) bought += 1000; seatedB = b.Seat != null;
         }
         Console.WriteLine($"      {g.Now / 150:F0} seconds a hand");
         check("150 hands with two players run on their own", g.Table.State().Hand >= 150);
-        check("at most five play at once", five);
+        check("at most four play at once", four);
         check("hidden cards stay hidden", hidden);
         g.Until(() => g.Table.State().Phase == Phase.Result);
         check("cash and chips agree after 150 hands", g.Cash["A"] - 100000 + (g.Cash["B"] - 100000) + bought == (a.Seat?.Stack ?? 0) + (b.Seat?.Stack ?? 0));
@@ -111,8 +111,8 @@ static class TableTests
         // four real players
         g = new Game(12); foreach (var id in new[] { "A", "B", "C", "D" }) { var c = g.Add(id, 50000); c.Sit(id, 0, 1000); }
         g.Until(() => g.Table.State().Seats.Count(s => !s.Bot) == 4, 120);
-        g.Until(() => g.Table.State().Seats.Count == 5, 120);
-        check("four players fit, with one regular", g.Table.State().Seats.Count(s => !s.Bot) == 4 && g.Bots == 1);
+        g.Until(() => g.Table.State().Seats.Count == 4, 120);
+        check("four players fit, with no regulars", g.Table.State().Seats.Count(s => !s.Bot) == 4 && g.Bots == 0);
 
         // cleaned out
         g = new Game(13); a = g.Add("A", 10_000_000); a.Sit("Ann", 0, 1000); g.Step();
@@ -122,7 +122,7 @@ static class TableTests
         for (int i = 0; i < 100; i++) g.Step(); 
         check("one player alone doesn't get a hand", g.Table.State().Phase != Phase.Betting && a.Seat != null);
         g.Day = 2; g.Step(5); g.Step(5);
-        check("they're back the next day", g.Bots >= 4 && !g.Table.State().Broke);
+        check("they're back the next day", g.Bots == 3 && !g.Table.State().Broke);
 
         // closing time
         g = new Game(14); a = g.Add("A"); a.Sit("Ann", 0, 500); g.Until(() => a.MyTurn, 60); g.Open = false;

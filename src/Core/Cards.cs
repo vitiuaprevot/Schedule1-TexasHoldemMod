@@ -72,6 +72,25 @@ public static class HandRank
         return Best(all, 5);
     }
 
+    /// <summary>The cards that make the hand what it is: both kings of a pair, all five of a flush.</summary>
+    public static int[] Used(IReadOnlyList<int> cards)
+    {
+        int score = Score(cards), kind = score >> 20, a = score >> 16 & 15, b = score >> 12 & 15;
+        IEnumerable<int> Of(int rank, int most) => cards.Where(c => Cards.Rank(c) == rank).Take(most);
+        IEnumerable<int> Run(IEnumerable<int> from) => Enumerable.Range(0, 5).Select(i => from.First(c => Cards.Rank(c) == (a - i + 13) % 13));
+        switch (kind)
+        {
+            case 8: return Run(cards.GroupBy(Cards.Suit).First(s => s.Count() >= 5)).ToArray();
+            case 7: return Of(a, 4).ToArray();
+            case 6: return Of(a, 3).Concat(Of(b, 2)).ToArray();
+            case 5: return cards.GroupBy(Cards.Suit).First(s => s.Count() >= 5).OrderByDescending(c => c).Take(5).ToArray();
+            case 4: return Run(cards).ToArray();
+            case 3: return Of(a, 3).ToArray();
+            case 2: return Of(a, 2).Concat(Of(b, 2)).ToArray();
+            default: return Of(a, kind + 1).ToArray();
+        }
+    }
+
     public static string Describe(int score)
     {
         int a = score >> 16 & 15, b = score >> 12 & 15;

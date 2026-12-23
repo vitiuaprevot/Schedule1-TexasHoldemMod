@@ -1,14 +1,14 @@
 # Texas Hold'em for Schedule I
 
-A mod for [Schedule I](https://store.steampowered.com/app/3164500/Schedule_I/) that puts a poker table in the casino. Play against the regulars, alone or with your friends in co-op.
+A mod for [Schedule I](https://store.steampowered.com/app/3164500/Schedule_I/) that opens a private poker room upstairs in the casino. Play against the regulars, alone or with your friends in co-op.
 
 This is an unofficial fan-made mod. It isn't made or supported by the game's developer.
 
-**Status: 0.1.0 is a test version.** It's been played in the game by one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first.
+**Status: 0.2.0 is a test version.** It's been played in the game by one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first.
 
 ## How it works
 
-- **Find the table** in the middle of the casino, near the ATM, while the casino is open (4 PM to 5 AM). Look at it and press **E**.
+- **Go upstairs in the casino** and through the door under the POKER ROOM sign, while the casino is open (4 PM to 5 AM). Look at the table or a chair and press **E**.
 - **Pick your stakes** and how many chips to buy with your cash:
 
   | Blinds | Chips |
@@ -20,9 +20,9 @@ This is an unofficial fan-made mod. It isn't made or supported by the game's dev
 - **Normal no-limit Texas Hold'em:** two cards each, five on the table, best five-card hand wins. The screen tells you what you have, and side pots and split pots are worked out for you.
 - **Your turn lasts 30 seconds.** After that you check if you can, and fold if you can't.
 - **Your cash changes at the end of every hand,** by what you won or lost.
-- **Eight regulars** come and go, and each plays differently: some fold a lot, some bluff, some call anything. They only bring so much money. Clean them all out and they'll be back the next day.
+- **Eight regulars** come and go, up to three at a time, and each plays differently: some fold a lot, some bluff, some call anything. They only bring so much money. Clean them all out and they'll be back the next day.
 - **Leave with Esc** whenever you like. In the middle of a hand, that folds it and you lose what you've already bet.
-- **In co-op,** up to five players can sit at the same table and the regulars fill the other chairs. The first player to sit down picks the stakes. Players can go on alone if the regulars run out of money.
+- **In co-op,** up to four players can sit at the same table and the regulars fill the other chairs. The first player to sit down picks the stakes. Players can go on alone if the regulars run out of money.
 
 The table is run by the host's game, which sends the cards to everyone's game. Nothing on screen shows you another player's cards before the end of the hand, but someone who tampers with their game could look. Play with people you trust.
 
@@ -45,6 +45,11 @@ Start the game once with the mod, close it, and open `UserData\MelonPreferences.
 - `TestKeys` (normally `false`): **F3** takes you straight to the table
 
 Saves are in `%USERPROFILE%\AppData\LocalLow\TVGS\Schedule I\Saves`.
+
+## What changed
+
+- **0.2.0:** the table moved from the casino floor to its own room upstairs, with fewer people around it. Your cards and the table's cards are shown large on the screen, the cards that won light up, people no longer shake in their chairs, and cards and chips slide, flip and spin.
+- **0.1.0:** first version.
 
 ## What's planned
 

@@ -10,7 +10,7 @@ public sealed record Stakes(int Small, int Big, int MinBuyIn, int MaxBuyIn);
 public sealed class Table
 {
     public static readonly Stakes[] Tiers = { new(5, 10, 200, 1000), new(25, 50, 1000, 5000), new(50, 100, 2000, 10000) };
-    public const int Chairs = 6, Players = 5, TurnSeconds = 30;
+    public const int Chairs = 5, Players = 4, TurnSeconds = 30;
     private const double RegularsPerDay = 6, BuyInsPerDay = 2;
 
     private sealed class Person
@@ -169,7 +169,7 @@ public sealed class Table
         Version++;
     }
 
-    /// <summary>Regulars give up their chairs until at most five sit there, counting whoever is waiting.</summary>
+    /// <summary>Regulars give up their chairs until there is a chair for everyone, counting whoever is waiting.</summary>
     private void MakeRoom()
     {
         while (_people.Count + _waiting.Count > Players && _people.LastOrDefault(p => p.Bot) is { } bot) _people.Remove(bot);

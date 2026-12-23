@@ -14,7 +14,7 @@
 3. **A new table of its own, with the rules in the mod and small shared messages between players.** Most work, but it doesn't touch the game's own tables. *Chosen.*
 
 ## What the player sees
-- An oval table with six chairs on the empty floor between the ATM and the blackjack table. Up to five players sit there while the casino is open (4pm to 5am).
+- An oval table with five chairs in a private room upstairs, which is closed and empty in the normal game. Up to four players sit there while the casino is open (4pm to 5am).
 - Walk up, "Play poker". The first player to sit picks the stakes, and everyone picks a buy-in between 20 and 100 big blinds, up to the cash they carry:
 
   | Blinds | Buy-in |

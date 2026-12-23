@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace TexasHoldem;
 
@@ -35,6 +34,54 @@ internal static class Shapes
         if (paint.HasProperty("_Smoothness")) paint.SetFloat("_Smoothness", shine);
         if (paint.HasProperty("_Metallic")) paint.SetFloat("_Metallic", 0);
         return Paints[color] = paint;
+    }
+
+    /// <summary>One of the game's own materials.</summary>
+    public static Material Named(string name)
+    {
+        var found = Resources.FindObjectsOfTypeAll<Material>().FirstOrDefault(m => m.name == name);
+        return found != null ? found : Paint(new Color(0.2f, 0.12f, 0.08f));
+    }
+
+    /// <summary>A block between two corners. The pattern repeats this many times a metre.</summary>
+    public static void Box(Transform parent, string name, Vector3 a, Vector3 b, Material material, float repeat = 1)
+    {
+        Vector3 low = Vector3.Min(a, b), high = Vector3.Max(a, b);
+        var points = new List<Vector3>();
+        var corners = new List<int>();
+        var uv = new List<Vector2>();
+        for (int axis = 0; axis < 3; axis++)
+            for (int end = 0; end < 2; end++)
+            {
+                int u = (axis + 1) % 3, v = (axis + 2) % 3, n = points.Count;
+                for (int i = 0; i < 4; i++)
+                {
+                    var p = low;
+                    p[axis] = end == 0 ? low[axis] : high[axis];
+                    p[u] = i is 1 or 2 ? high[u] : low[u];
+                    p[v] = i is 2 or 3 ? high[v] : low[v];
+                    points.Add(p);
+                    uv.Add((axis switch { 0 => new Vector2(p.z, p.y), 1 => new Vector2(p.x, p.z), _ => new Vector2(p.x, p.y) }) * repeat);
+                }
+                corners.AddRange(end == 1 ? new[] { n, n + 1, n + 2, n, n + 2, n + 3 } : new[] { n, n + 2, n + 1, n, n + 3, n + 2 });
+            }
+        var mesh = Make(points, corners);
+        mesh.uv = uv.ToArray();
+        mesh.RecalculateTangents();
+        Show(parent, name, mesh, material);
+    }
+
+    /// <summary>Something round; each point of the outline is (distance from the middle, height), from the bottom up.</summary>
+    public static void Round(Transform parent, string name, Material material, params (float Out, float Y)[] outline) => Show(parent, name, Ring(0, 0, outline), material);
+
+    private static MeshRenderer Show(Transform parent, string name, Mesh mesh, Material material)
+    {
+        var part = new GameObject(name);
+        part.transform.SetParent(parent, false);
+        part.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var renderer = part.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = material;
+        return renderer;
     }
 
     public static GameObject Table(Transform parent)
@@ -80,16 +127,7 @@ internal static class Shapes
         return button;
     }
 
-    public static MeshRenderer Part(Transform parent, string name, Mesh mesh, Color color, float shine)
-    {
-        var part = new GameObject(name);
-        part.transform.SetParent(parent, false);
-        part.AddComponent<MeshFilter>().sharedMesh = mesh;
-        var renderer = part.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial = Paint(color, shine);
-        renderer.shadowCastingMode = ShadowCastingMode.On;
-        return renderer;
-    }
+    private static void Part(Transform parent, string name, Mesh mesh, Color color, float shine) => Show(parent, name, mesh, Paint(color, shine));
 
     /// <summary>Goes around an oval; each point of the outline is (distance out from the oval, height).</summary>
     private static Mesh Ring(float x, float z, params (float Out, float Y)[] outline)

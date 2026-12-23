@@ -103,6 +103,19 @@ static class HandTests
         Finish(h);
         check("two tiny stacks still finish", h.Over && h.Net(0) == 3 && h.Net(1) == -3);
 
+        // which cards made the hand
+        string Used(string cards) => string.Join(" ", HandRank.Used(cards.Split(' ').Select(Cards.Parse).ToArray()).OrderByDescending(c => c).Select(c => "23456789TJQKA"[Cards.Rank(c)].ToString() + "cdhs"[Cards.Suit(c)]));
+        check("the pair is what counts, not the kickers", Used("Ah 7c Ad 9s 4d 2c Kh") == "Ah Ad");
+        check("two pair uses four cards", Used("Ah 7c Ad 7s 4d 2c Kh") == "Ah Ad 7s 7c");
+        check("three pairs use the best two", Used("Ah 7c Ad 7s 4d 4c Kh") == "Ah Ad 7s 7c");
+        check("a straight uses five cards, one of each", Used("5h 6c 7d 8s 9d 9c Kh").Split(' ').Select(c => c[0]).Distinct().Count() == 5 && Used("5h 6c 7d 8s 9d 9c Kh").Split(' ').Length == 5);
+        check("a low straight uses the ace", Used("Ah 2c 3d 4s 5d Kc Kh") == "Ah 5d 4s 3d 2c");
+        check("a flush uses its best five", Used("Ah 2h 3h 9h Kh Qh Qs") == "Ah Kh Qh 9h 3h");
+        check("a full house uses five", Used("Ah Ac Ad 9h 9c Qh Qs") == "Ah Ad Ac Qs Qh");
+        check("four of a kind uses four", Used("9s 9d Ad 9h 9c Qh Qs") == "9s 9h 9d 9c");
+        check("a straight flush beats the better straight around it", Used("5h 6h 7h 8h 9h Tc Ah") == "9h 8h 7h 6h 5h");
+        check("high card uses one", Used("Ah 3c 9d Js 7d 5c 2h") == "Ah");
+
         // thousands of random hands
         var r = new Random(7); bool chips = true, legal = true, ends = true;
         for (int n = 0; n < 20000; n++)
