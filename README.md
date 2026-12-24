@@ -4,7 +4,7 @@ A mod for [Schedule I](https://store.steampowered.com/app/3164500/Schedule_I/) t
 
 This is an unofficial fan-made mod. It isn't made or supported by the game's developer.
 
-**Status: 0.4.0 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **Co-op didn't work in any version before 0.3.1,** so everyone needs this one.
+**Status: 0.4.1 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **Co-op didn't work in any version before 0.3.1,** so everyone needs this one.
 
 ## How it works
 
@@ -58,6 +58,7 @@ Saves are in `%USERPROFILE%\AppData\LocalLow\TVGS\Schedule I\Saves`.
 
 ## What changed
 
+- **0.4.1:** easier to read: name tags, the button bar and the box to sit down are no longer see-through, and the compass no longer runs through the pot.
 - **0.4.0:** poker night, a winner-takes-all game for $20,000. Bug fixes for payouts, table talk, your record and joining a friend's table.
 - **0.3.2:** bug fixes. Right-clicking no longer throws you out of a hand. Regulars only think about the money they can really win. Bets nobody called always come back, and "Split" is only shown for real ties. Long names and hands fit on the screen, buttons go away as soon as you've used them, and being arrested or knocked out gets you up from the table properly.
 - **0.3.1:** bug fixes. Co-op never connected; the mod now uses the game's own lobby and no longer needs SteamNetworkLib. Leaving in the middle of a hand charges you straight away, and gives back any bet nobody called. A round of drinks lasts 8 full hands. The table no longer gets stuck when everyone's all in and someone leaves.

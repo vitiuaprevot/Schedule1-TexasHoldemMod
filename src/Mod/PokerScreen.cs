@@ -13,7 +13,7 @@ namespace TexasHoldem;
 /// <summary>What you see and click while you're at the table, in the style of the game's own blackjack screen.</summary>
 internal sealed class PokerScreen
 {
-    private static readonly Color Dark = new(0, 0, 0, 0.784f), Panel = new(0, 0, 0, 0.631f), Red = new(0.528f, 0.192f, 0.192f), Grey = new(0.151f, 0.151f, 0.151f),
+    private static readonly Color Dark = new(0.04f, 0.04f, 0.04f), Panel = new(0, 0, 0, 0.8f), Red = new(0.528f, 0.192f, 0.192f), Grey = new(0.151f, 0.151f, 0.151f),
         Money = new(0.329f, 0.906f, 0.09f), Soft = new(0.736f, 0.736f, 0.736f), Gold = new(1, 0.782f, 0.354f);
     private static TMP_FontAsset? _font;
 
@@ -102,7 +102,7 @@ internal sealed class PokerScreen
 
         for (int i = 0; i < _plates.Length; i++) _plates[i] = MakePlate();
 
-        var top = Box("Top", _canvas, new Vector2(0, 1), new Vector2(24, -24), new Vector2(250, 84), Panel);
+        var top = Box("Top", _canvas, new Vector2(0, 1), new Vector2(56, -24), new Vector2(250, 84), Panel);
         _title = Shrink(Text(top, "Texas Hold'em", 24, Color.white, new Vector2(0, 16), new Vector2(234, 34)), 16);
         _about = Shrink(Text(top, "", 17, Soft, new Vector2(0, -14), new Vector2(234, 26)), 12);
 
@@ -134,7 +134,7 @@ internal sealed class PokerScreen
         _sit = Press(join, "SIT DOWN", new Vector2(0, -115), new Vector2(210, 48), Red, () => SitDown?.Invoke(_tier, BuyIn), out _);
 
         // your cards and buttons
-        var hand = Box("Hand", _canvas, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(1040, 236), new Color(0, 0, 0, 0.88f), "Rectangle_RoundedEdges_Top");
+        var hand = Box("Hand", _canvas, new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(1040, 236), Dark, "Rectangle_RoundedEdges_Top");
         _hand = hand.gameObject;
         for (int i = 0; i < 2; i++) _cards[i] = CardImage(hand, new Vector2(-440 + i * 138, 16), new Vector2(130, 184));
         _handName = Shrink(Text(hand, "", 18, Gold, new Vector2(-371, -96), new Vector2(300, 28)), 12);
@@ -313,7 +313,7 @@ internal sealed class PokerScreen
             plate.Stack.color = Money;
             float dim = seat.Folded ? 0.45f : 1;
             plate.Name.alpha = plate.Stack.alpha = plate.Last.alpha = dim;
-            plate.Back.color = state.ToAct == i && state.Phase == Phase.Betting ? new Color(0.35f, 0.26f, 0.05f, 0.85f) : new Color(0, 0, 0, seat.Folded ? 0.35f : 0.7f);
+            plate.Back.color = state.ToAct == i && state.Phase == Phase.Betting ? new Color(0.35f, 0.26f, 0.05f, 0.95f) : new Color(0, 0, 0, seat.Folded ? 0.75f : 0.94f);
             plate.Time.gameObject.SetActive(state.ToAct == i && !seat.Bot);
         }
 

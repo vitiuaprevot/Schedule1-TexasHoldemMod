@@ -22,7 +22,7 @@ namespace TexasHoldem;
 /// <summary>The host's game runs the table. Every game, the host's too, shows it and sends what its player wants to do.</summary>
 public sealed class PokerMod : MelonMod
 {
-    public const string Version = "0.4.0";
+    public const string Version = "0.4.1";
     private const string ScreenName = "TexasHoldem";
 
     private readonly Lobby _lobby = new(Version);
@@ -219,8 +219,15 @@ public sealed class PokerMod : MelonMod
         camera.FreeMouse(true);
         PlayerMovement.Instance.CanMove = false;
         PlayerInventory.Instance.SetInventoryEnabled(false);
+        ShowCompass(false);
         _screen!.Open();
         Refresh();
+    }
+
+    /// <summary>It would run through the pot and the cards at the top of the screen.</summary>
+    private static void ShowCompass(bool show)
+    {
+        if (Il2CppScheduleOne.DevUtilities.Singleton<Il2CppScheduleOne.UI.Compass.CompassManager>.InstanceExists) Il2CppScheduleOne.DevUtilities.Singleton<Il2CppScheduleOne.UI.Compass.CompassManager>.Instance.SetVisible(show);
     }
 
     private void Close()
@@ -229,6 +236,7 @@ public sealed class PokerMod : MelonMod
         _open = _waiting = false;
         MelonPreferences.Save();
         _screen?.Close();
+        ShowCompass(true);
         var camera = PlayerCamera.Instance;
         camera.RemoveActiveUIElement(ScreenName);
         camera.StopTransformOverride(0.3f, true, true);
