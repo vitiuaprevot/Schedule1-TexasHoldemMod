@@ -38,7 +38,7 @@ The table is run by the host's game, which sends the cards to everyone's game. N
 Everyone in the game needs the same version of all of these. If your versions differ, the table tells the player who joined when they look at it. The host can see it in `MelonLoader\Latest.log`. You need the normal Steam version of the game (not the `alternate` beta branch).
 
 1. Install [MelonLoader](https://github.com/LavaGang/MelonLoader/releases) 0.7.3.
-2. Install [S1API (Forked)](https://github.com/ifBars/S1API/releases) 3.2.5 by copying its `Mods` and `Plugins` folders into your Schedule I folder.
+2. Install [S1API (Forked)](https://github.com/ifBars/S1API/releases) **3.3.0-beta.3** (it's marked as a pre-release) by copying its `Mods`, `Plugins` and `UserLibs` folders into your Schedule I folder. Game version 0.4.8 needs this one: with older versions the game closes while it starts.
 3. Put [`TexasHoldem.dll`](download/TexasHoldem.dll) in the `Mods` folder.
 
 If you already play with [VIP Orders](https://github.com/vitiuaprevot/Schedule1-VIPOrdersMod), you only need step 3.
