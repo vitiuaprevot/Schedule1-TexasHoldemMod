@@ -21,6 +21,17 @@ internal static class Shapes
         _lit = null;
     }
 
+    /// <summary>
+    /// The rendering layer the casino is on since game version 0.4.9. Its lamps only light what is on it, and the sun leaves it alone.
+    /// </summary>
+    public const uint Indoors = 2;
+
+    /// <summary>Puts it and everything in it indoors. Not for people: the game has those on both layers.</summary>
+    public static void BringIndoors(GameObject what)
+    {
+        foreach (var renderer in what.GetComponentsInChildren<Renderer>(true)) renderer.renderingLayerMask = Indoors;
+    }
+
     public static Material Paint(Color color, float shine = 0.2f)
     {
         color.a = 1;
@@ -81,6 +92,7 @@ internal static class Shapes
         part.AddComponent<MeshFilter>().sharedMesh = mesh;
         var renderer = part.AddComponent<MeshRenderer>();
         renderer.sharedMaterial = material;
+        renderer.renderingLayerMask = Indoors;
         return renderer;
     }
 

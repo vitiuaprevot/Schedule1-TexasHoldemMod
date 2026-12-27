@@ -69,6 +69,7 @@ internal sealed class TableScene
     private Vector3 _viewer = Vector3.back;
 
     public static Material? CardPaint { get; private set; }
+    private static Material? _dull;
 
     public TableScene()
     {
@@ -158,6 +159,7 @@ internal sealed class TableScene
         var copy = UnityEngine.Object.Instantiate(original.gameObject, chair.Root);
         copy.name = "Chair";
         copy.SetActive(true);
+        Shapes.BringIndoors(copy);
         copy.transform.localPosition = Vector3.zero;
         copy.transform.localRotation = Quaternion.identity;
         chair.Seat = copy.GetComponent<AvatarSeat>();
@@ -249,11 +251,16 @@ internal sealed class TableScene
             int suit = sprite.Suit switch { PlayingCard.ECardSuit.Clubs => 0, PlayingCard.ECardSuit.Diamonds => 1, PlayingCard.ECardSuit.Hearts => 2, _ => 3 };
             if (rank is >= 0 and < 13) _faces[rank * 4 + suit] = sprite.Sprite;
         }
+        Material? game = null;
         foreach (var r in card.GetComponentsInChildren<SpriteRenderer>(true))
         {
             if (r.name == "Back") _back = r.sprite;
-            CardPaint = r.sharedMaterial;
+            game = r.sharedMaterial;
         }
+        if (game == null) return;
+        // since 0.4.9 the game's card material ignores the colour of the sprite, so each shade is its own material
+        CardPaint = Shade(game, 0.5f);
+        _dull = Shade(game, 0.16f);
     }
 
     public Sprite? Face(int card) => _faces?[card];
@@ -270,7 +277,7 @@ internal sealed class TableScene
         var r = go.AddComponent<SpriteRenderer>();
         r.sprite = sprite;
         r.sharedMaterial = CardPaint;
-        r.color = Bright;
+        r.renderingLayerMask = Shapes.Indoors;
         return go;
     }
 
@@ -367,7 +374,7 @@ internal sealed class TableScene
             int c = state.Board[i], n = i;
             string key = $"{state.Hand} board {i} {look}";
             if (Keep(key, () => Card(key, c, right * ((n - 2) * 0.152f) + Vector3.up * Top, Flat(viewer), 1.7f)) && !(sameHand && before!.Board.Length > i)) Deal(_shown[key], dealt++ * 0.16f, _faces![c]);
-            _shown[key].GetComponent<SpriteRenderer>().color = best == null || best.Contains(c) ? Bright : Dull;
+            _shown[key].GetComponent<SpriteRenderer>().sharedMaterial = best == null || best.Contains(c) ? CardPaint : _dull;
         }
         if (dealt > 0)
         {
@@ -402,7 +409,7 @@ internal sealed class TableScene
                     // one card each, then the second, starting left of the button
                     else if (isNew && !(sameHand && before!.Seats.Any(s => s.Id == seat.Id && s.InHand))) Deal(_shown[key], ((seat.Seat - state.Button - 1 + Table.Chairs) % Table.Chairs + i * players) * 0.1f);
                     if (isNew && card < 0) dealt++;
-                    _shown[key].GetComponent<SpriteRenderer>().color = card < 0 || best == null || best.Contains(card) ? Bright : Dull;
+                    _shown[key].GetComponent<SpriteRenderer>().sharedMaterial = card < 0 || best == null || best.Contains(card) ? CardPaint : _dull;
                 }
             }
             Chips($"stack {seat.Seat}", seat.Stack, StackPlace(seat.Seat), side);
@@ -454,7 +461,12 @@ internal sealed class TableScene
         _last = state;
     }
 
-    private static readonly Color Bright = new(0.6f, 0.6f, 0.6f), Dull = new(0.2f, 0.2f, 0.2f);
+    private static Material Shade(Material from, float light)
+    {
+        var paint = new Material(from);
+        paint.SetColor("_BaseColor", new Color(light, light, light));
+        return paint;
+    }
 
     /// <summary>The cards that won, once they've been turned over.</summary>
     public static HashSet<int>? Best(TableState state)

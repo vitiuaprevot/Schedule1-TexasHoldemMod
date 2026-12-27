@@ -4,6 +4,7 @@ using System.Linq;
 using Il2CppFishNet;
 using Il2CppScheduleOne;
 using Il2CppScheduleOne.Employees;
+using Il2CppScheduleOne.Interaction;
 using Il2CppScheduleOne.PlayerScripts;
 using MelonLoader;
 using S1API.GameTime;
@@ -22,7 +23,7 @@ namespace TexasHoldem;
 /// <summary>The host's game runs the table. Every game, the host's too, shows it and sends what its player wants to do.</summary>
 public sealed class PokerMod : MelonMod
 {
-    public const string Version = "0.4.1";
+    public const string Version = "0.4.2";
     private const string ScreenName = "TexasHoldem";
 
     private readonly Lobby _lobby = new(Version);
@@ -116,6 +117,8 @@ public sealed class PokerMod : MelonMod
         _record = Record.From(Settings.Record);
         _screen.Record = _record;
         _prompts = _scene.Targets.Select(t => InteractionPrompt.CreateBuilder(t).WithMessage("Play Texas Hold'em").WithRange(3).OnInteractionStarted(() => Safely("open", Open)).Build()).ToList();
+        // since game version 0.4.9 one that was made just now has no message of its own yet, which makes the game switch it off
+        foreach (var target in _scene.Targets) if (target.GetComponent<InteractableObject>() is { } reach) reach.enabled = true;
         _promptText = "";
         _exit = (GameInput.ExitDelegate)(Action<ExitAction>)Exit;
         GameInput.RegisterExitListener(_exit, 4);

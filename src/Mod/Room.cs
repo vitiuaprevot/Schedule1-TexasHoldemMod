@@ -2,6 +2,7 @@ using System.Linq;
 using Il2CppTMPro;
 using MelonLoader;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace TexasHoldem;
 
@@ -121,6 +122,8 @@ internal static class Room
         light.range = range;
         light.color = new Color(1, 0.84f, 0.64f);
         light.shadows = LightShadows.None;
+        light.renderingLayerMask = (int)Shapes.Indoors;
+        light.GetUniversalAdditionalLightData().renderingLayers = Shapes.Indoors;
         return light;
     }
 
@@ -171,6 +174,7 @@ internal static class Room
         picture.transform.localScale = Vector3.one * (Tall / card.bounds.size.y);
         picture.sprite = card;
         picture.sharedMaterial = TableScene.CardPaint;
+        picture.renderingLayerMask = Shapes.Indoors;
     }
 
     private static void Sign(Transform room, string text, Vector3 at, Vector3 reading, float size, Color color)

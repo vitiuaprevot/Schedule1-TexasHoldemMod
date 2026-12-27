@@ -4,7 +4,7 @@ A mod for [Schedule I](https://store.steampowered.com/app/3164500/Schedule_I/) t
 
 This is an unofficial fan-made mod. It isn't made or supported by the game's developer.
 
-**Status: 0.4.1 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **Co-op didn't work in any version before 0.3.1,** so everyone needs this one.
+**Status: 0.4.2 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **On game version 0.4.9 the table only works from 0.4.2 on,** so everyone needs this one.
 
 ## How it works
 
@@ -38,7 +38,7 @@ The table is run by the host's game, which sends the cards to everyone's game. N
 Everyone in the game needs the same version of all of these. If your versions differ, the table tells the player who joined when they look at it. The host can see it in `MelonLoader\Latest.log`. You need the normal Steam version of the game (not the `alternate` beta branch).
 
 1. Install [MelonLoader](https://github.com/LavaGang/MelonLoader/releases) 0.7.3.
-2. Install [S1API (Forked)](https://github.com/ifBars/S1API/releases) **3.3.0-beta.3** (it's marked as a pre-release) by copying its `Mods`, `Plugins` and `UserLibs` folders into your Schedule I folder. Game version 0.4.8 needs this one: with older versions the game closes while it starts.
+2. Install [S1API (Forked)](https://github.com/ifBars/S1API/releases) **3.3.0** by copying its `Mods`, `Plugins` and `UserLibs` folders into your Schedule I folder. This is the version it was tested with on game version 0.4.9.
 3. Put [`TexasHoldem.dll`](download/TexasHoldem.dll) in the `Mods` folder.
 
 If you already play with [VIP Orders](https://github.com/vitiuaprevot/Schedule1-VIPOrdersMod), you only need step 3.
@@ -58,6 +58,7 @@ Saves are in `%USERPROFILE%\AppData\LocalLow\TVGS\Schedule I\Saves`.
 
 ## What changed
 
+- **0.4.2:** works with game version 0.4.9. Pressing E at the table does something again, the room is no longer dark, and the cards that won stand out again.
 - **0.4.1:** easier to read: name tags, the button bar and the box to sit down are no longer see-through, and the compass no longer runs through the pot.
 - **0.4.0:** poker night, a winner-takes-all game for $20,000. Bug fixes for payouts, table talk, your record and joining a friend's table.
 - **0.3.2:** bug fixes. Right-clicking no longer throws you out of a hand. Regulars only think about the money they can really win. Bets nobody called always come back, and "Split" is only shown for real ties. Long names and hands fit on the screen, buttons go away as soon as you've used them, and being arrested or knocked out gets you up from the table properly.
