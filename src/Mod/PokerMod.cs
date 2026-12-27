@@ -23,7 +23,7 @@ namespace TexasHoldem;
 /// <summary>The host's game runs the table. Every game, the host's too, shows it and sends what its player wants to do.</summary>
 public sealed class PokerMod : MelonMod
 {
-    public const string Version = "0.4.2";
+    public const string Version = "0.4.3";
     private const string ScreenName = "TexasHoldem";
 
     private readonly Lobby _lobby = new(Version);
@@ -89,7 +89,9 @@ public sealed class PokerMod : MelonMod
             if (keys.shiftKey.isPressed) _table?.AllowNight();
             // in the room already: on to the sign downstairs
             bool there = !keys.shiftKey.isPressed && Vector3.Distance(PlayerMovement.Instance.transform.position, TableScene.Place) < 9 && PlayerMovement.Instance.transform.position.y > 3.5f;
-            PlayerMovement.Instance.Teleport(there ? new Vector3(20, 1.6f, 94) : new Vector3(13.5f, 4.4f, 92.6f), Quaternion.LookRotation(there ? Vector3.left : Vector3.back), true);
+            var turn = Quaternion.LookRotation(there ? Vector3.left : Vector3.back);
+            PlayerMovement.Instance.Teleport(there ? new Vector3(20, 1.6f, 94) : new Vector3(13.5f, 4.4f, 92.6f), turn, true);
+            PlayerMovement.Instance.transform.rotation = turn; // since 0.4.9 the game no longer turns you
         });
         if (Time.unscaledTime >= _nextSlow)
         {

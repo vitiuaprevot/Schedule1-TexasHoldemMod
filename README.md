@@ -4,7 +4,7 @@ A mod for [Schedule I](https://store.steampowered.com/app/3164500/Schedule_I/) t
 
 This is an unofficial fan-made mod. It isn't made or supported by the game's developer.
 
-**Status: 0.4.2 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **On game version 0.4.9 the table only works from 0.4.2 on,** so everyone needs this one.
+**Status: 0.4.3 is a test version.** It's been played in the game with one player. Co-op is built in and passes its tests outside the game, but hasn't been tried with two real players yet. Back up your saves first. **On game version 0.4.9 the table only works from 0.4.2 on,** so everyone needs this one.
 
 ## How it works
 
@@ -58,6 +58,7 @@ Saves are in `%USERPROFILE%\AppData\LocalLow\TVGS\Schedule I\Saves`.
 
 ## What changed
 
+- **0.4.3:** the test key that takes you to the table turns you towards it again.
 - **0.4.2:** works with game version 0.4.9. Pressing E at the table does something again, the room is no longer dark, and the cards that won stand out again.
 - **0.4.1:** easier to read: name tags, the button bar and the box to sit down are no longer see-through, and the compass no longer runs through the pot.
 - **0.4.0:** poker night, a winner-takes-all game for $20,000. Bug fixes for payouts, table talk, your record and joining a friend's table.
